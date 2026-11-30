@@ -43,6 +43,23 @@ def _expr_pago_operativo():
     )
 
 
+def _fecha_pago_iso(val) -> str:
+    """Fecha de pago (datetime/date) → YYYY-MM-DD; vacío si no hay valor."""
+    if val is None:
+        return ""
+    if hasattr(val, "date") and not isinstance(val, date):
+        try:
+            val = val.date()
+        except Exception:
+            pass
+    if isinstance(val, datetime):
+        val = val.date()
+    if isinstance(val, date):
+        return val.isoformat()
+    s = str(val).strip()
+    return s[:10] if s else ""
+
+
 @router.get("/por-cedula")
 def get_reportes_por_cedula(db: Session = Depends(get_db)):
     """
@@ -50,7 +67,8 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
     id préstamo, cédula, nombre, email (clientes.email), total financiamiento,
     total abono (pagos operativos), cuotas totales, cuotas pagadas,
     cuotas atrasadas (vencidas con saldo), monto atrasado (saldo pendiente de esas
-    cuotas: un abono parcial lo reduce).
+    cuotas: un abono parcial lo reduce), inicio del crédito (fecha del primer pago
+    operativo en ``pagos``) y fecha de culminación (fecha del último pago operativo).
     """
     prestamos = (
         db.execute(
@@ -65,6 +83,8 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
     pagadas_map: dict = {}
     atrasadas_map: dict = {}
     monto_atrasadas_map: dict = {}
+    primer_pago_map: dict = {}
+    ultimo_pago_map: dict = {}
     hoy = hoy_negocio()
 
     if ids:
@@ -77,6 +97,23 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
             .group_by(Pago.prestamo_id)
         ).fetchall()
         abono_map = {r[0]: _safe_float(r[1]) for r in rows_abono}
+
+        rows_fechas_pago = db.execute(
+            select(
+                Pago.prestamo_id,
+                func.min(Pago.fecha_pago),
+                func.max(Pago.fecha_pago),
+            )
+            .where(
+                Pago.prestamo_id.in_(ids),
+                _expr_pago_operativo(),
+                Pago.fecha_pago.isnot(None),
+            )
+            .group_by(Pago.prestamo_id)
+        ).fetchall()
+        for pid, fmin, fmax in rows_fechas_pago:
+            primer_pago_map[pid] = fmin
+            ultimo_pago_map[pid] = fmax
 
         rows_pagadas = db.execute(
             select(Cuota.prestamo_id, func.count())
@@ -148,6 +185,8 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
                 "cuotas_pagadas": pagadas_map.get(p.id, 0),
                 "cuotas_atrasadas": atrasadas_map.get(p.id, 0),
                 "monto_cuotas_atrasadas": round(monto_atrasadas_map.get(p.id, 0), 2),
+                "inicio_credito": _fecha_pago_iso(primer_pago_map.get(p.id)),
+                "fecha_culminacion": _fecha_pago_iso(ultimo_pago_map.get(p.id)),
             }
         )
     generado = datetime.now(ZoneInfo(TZ_NEGOCIO)).strftime("%Y-%m-%d %H:%M:%S")
@@ -204,6 +243,8 @@ def _generar_excel_por_cedula(items: List[dict], generado: str = "") -> bytes:
             "Cuotas pagadas",
             "Cuotas atrasadas",
             "Saldo atrasado ($)",
+            "Inicio del crédito",
+            "Fecha de culminación",
         ]
     )
     for r in items:
@@ -219,6 +260,8 @@ def _generar_excel_por_cedula(items: List[dict], generado: str = "") -> bytes:
                 r.get("cuotas_pagadas", 0),
                 r.get("cuotas_atrasadas", 0),
                 r.get("monto_cuotas_atrasadas", 0),
+                r.get("inicio_credito", ""),
+                r.get("fecha_culminacion", ""),
             ]
         )
     buf = io.BytesIO()
