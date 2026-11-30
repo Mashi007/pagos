@@ -109,7 +109,8 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
         ).fetchall()
         abono_map = {r[0]: _safe_float(r[1]) for r in rows_abono}
 
-        # Inicio = vencimiento de cuota 1 (tabla de amortización); todos con plan la tienen.
+        # Inicio = vencimiento cuota 1; si falta, MIN(fecha_vencimiento) del plan.
+        # Siempre debe haber fecha cuando existe tabla de amortización.
         rows_inicio = db.execute(
             select(Cuota.prestamo_id, Cuota.fecha_vencimiento)
             .where(
@@ -119,8 +120,20 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
             )
         ).fetchall()
         inicio_amort_map = {r[0]: r[1] for r in rows_inicio}
+        rows_inicio_min = db.execute(
+            select(Cuota.prestamo_id, func.min(Cuota.fecha_vencimiento))
+            .where(
+                Cuota.prestamo_id.in_(ids),
+                Cuota.fecha_vencimiento.isnot(None),
+            )
+            .group_by(Cuota.prestamo_id)
+        ).fetchall()
+        for pid, fmin in rows_inicio_min:
+            if pid not in inicio_amort_map and fmin is not None:
+                inicio_amort_map[pid] = fmin
 
-        # Culminación = fecha_pago de la última cuota del plan, solo si ya está pagada.
+        # Culminación = fecha_pago de la última cuota SOLO si está 100% pagada.
+        # Sin pago / pago parcial / última cuota impaga → no entra al map → "VIGENTE".
         ultima_num = (
             select(
                 Cuota.prestamo_id.label("prestamo_id"),

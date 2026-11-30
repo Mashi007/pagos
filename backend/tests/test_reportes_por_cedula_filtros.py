@@ -43,8 +43,22 @@ def test_excel_incluye_hora_de_generacion():
                 "cuotas_atrasadas": 1,
                 "monto_cuotas_atrasadas": 10,
                 "inicio_credito": "2025-01-10",
+                "fecha_culminacion": "VIGENTE",
+            },
+            {
+                "id_prestamo": 2,
+                "cedula": "V2",
+                "nombre": "B",
+                "email": "",
+                "total_financiamiento": 200,
+                "total_abono": 200,
+                "cuotas_totales": 2,
+                "cuotas_pagadas": 2,
+                "cuotas_atrasadas": 0,
+                "monto_cuotas_atrasadas": 0,
+                "inicio_credito": "2025-02-01",
                 "fecha_culminacion": "2026-11-01",
-            }
+            },
         ],
         "2026-11-15 02:50:00",
     )
@@ -55,7 +69,9 @@ def test_excel_incluye_hora_de_generacion():
     assert "Inicio del crédito" in encabezados
     assert "Fecha de culminación" in encabezados
     assert ws.cell(row=6, column=11).value == "2025-01-10"
-    assert ws.cell(row=6, column=12).value == "2026-11-01"
+    assert ws.cell(row=6, column=12).value == "VIGENTE"
+    assert ws.cell(row=7, column=11).value == "2025-02-01"
+    assert ws.cell(row=7, column=12).value == "2026-11-01"
 
 
 def test_fecha_pago_iso():
