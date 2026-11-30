@@ -76,8 +76,8 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
     id préstamo, cédula, nombre, email (clientes.email), total financiamiento,
     total abono (pagos operativos), cuotas totales, cuotas pagadas,
     cuotas atrasadas (vencidas con saldo), monto atrasado (saldo pendiente de esas
-    cuotas: un abono parcial lo reduce), inicio del crédito (fecha de vencimiento
-    de la cuota 1 en la tabla de amortización) y fecha de culminación
+    cuotas: un abono parcial lo reduce), fecha de aprobación
+    (``prestamos.fecha_aprobacion``) y fecha de culminación
     (``cuotas.fecha_pago`` de la última cuota solo si esa cuota ya está pagada;
     si no ha terminado de pagar el 100%, el literal ``VIGENTE``).
     """
@@ -94,7 +94,6 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
     pagadas_map: dict = {}
     atrasadas_map: dict = {}
     monto_atrasadas_map: dict = {}
-    inicio_amort_map: dict = {}
     culminacion_map: dict = {}
     hoy = hoy_negocio()
 
@@ -108,29 +107,6 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
             .group_by(Pago.prestamo_id)
         ).fetchall()
         abono_map = {r[0]: _safe_float(r[1]) for r in rows_abono}
-
-        # Inicio = vencimiento cuota 1; si falta, MIN(fecha_vencimiento) del plan.
-        # Siempre debe haber fecha cuando existe tabla de amortización.
-        rows_inicio = db.execute(
-            select(Cuota.prestamo_id, Cuota.fecha_vencimiento)
-            .where(
-                Cuota.prestamo_id.in_(ids),
-                Cuota.numero_cuota == 1,
-                Cuota.fecha_vencimiento.isnot(None),
-            )
-        ).fetchall()
-        inicio_amort_map = {r[0]: r[1] for r in rows_inicio}
-        rows_inicio_min = db.execute(
-            select(Cuota.prestamo_id, func.min(Cuota.fecha_vencimiento))
-            .where(
-                Cuota.prestamo_id.in_(ids),
-                Cuota.fecha_vencimiento.isnot(None),
-            )
-            .group_by(Cuota.prestamo_id)
-        ).fetchall()
-        for pid, fmin in rows_inicio_min:
-            if pid not in inicio_amort_map and fmin is not None:
-                inicio_amort_map[pid] = fmin
 
         # Culminación = fecha_pago de la última cuota SOLO si está 100% pagada.
         # Sin pago / pago parcial / última cuota impaga → no entra al map → "VIGENTE".
@@ -228,7 +204,9 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
                 "cuotas_pagadas": pagadas_map.get(p.id, 0),
                 "cuotas_atrasadas": atrasadas_map.get(p.id, 0),
                 "monto_cuotas_atrasadas": round(monto_atrasadas_map.get(p.id, 0), 2),
-                "inicio_credito": _fecha_pago_iso(inicio_amort_map.get(p.id)),
+                "fecha_aprobacion": _fecha_pago_iso(
+                    getattr(p, "fecha_aprobacion", None)
+                ),
                 "fecha_culminacion": _fecha_culminacion_o_vigente(
                     culminacion_map.get(p.id)
                 ),
@@ -288,7 +266,7 @@ def _generar_excel_por_cedula(items: List[dict], generado: str = "") -> bytes:
             "Cuotas pagadas",
             "Cuotas atrasadas",
             "Saldo atrasado ($)",
-            "Inicio del crédito",
+            "Fecha de aprobación",
             "Fecha de culminación",
         ]
     )
@@ -305,7 +283,7 @@ def _generar_excel_por_cedula(items: List[dict], generado: str = "") -> bytes:
                 r.get("cuotas_pagadas", 0),
                 r.get("cuotas_atrasadas", 0),
                 r.get("monto_cuotas_atrasadas", 0),
-                r.get("inicio_credito", ""),
+                r.get("fecha_aprobacion", ""),
                 r.get("fecha_culminacion", ""),
             ]
         )

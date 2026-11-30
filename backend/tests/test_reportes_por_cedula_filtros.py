@@ -42,7 +42,7 @@ def test_excel_incluye_hora_de_generacion():
                 "cuotas_pagadas": 0,
                 "cuotas_atrasadas": 1,
                 "monto_cuotas_atrasadas": 10,
-                "inicio_credito": "2025-01-10",
+                "fecha_aprobacion": "2025-01-10",
                 "fecha_culminacion": "VIGENTE",
             },
             {
@@ -56,7 +56,7 @@ def test_excel_incluye_hora_de_generacion():
                 "cuotas_pagadas": 2,
                 "cuotas_atrasadas": 0,
                 "monto_cuotas_atrasadas": 0,
-                "inicio_credito": "2025-02-01",
+                "fecha_aprobacion": "2025-02-01",
                 "fecha_culminacion": "2026-11-01",
             },
         ],
@@ -66,7 +66,8 @@ def test_excel_incluye_hora_de_generacion():
     assert "2026-11-15 02:50:00" in str(ws.cell(row=2, column=1).value)
     encabezados = [c.value for c in ws[5]]
     assert "Saldo atrasado ($)" in encabezados
-    assert "Inicio del crédito" in encabezados
+    assert "Fecha de aprobación" in encabezados
+    assert "Inicio del crédito" not in encabezados
     assert "Fecha de culminación" in encabezados
     assert ws.cell(row=6, column=11).value == "2025-01-10"
     assert ws.cell(row=6, column=12).value == "VIGENTE"
@@ -84,22 +85,22 @@ def test_fecha_pago_iso():
     assert _fecha_pago_iso(datetime(2025, 3, 4, 15, 30)) == "2025-03-04"
 
 
-def test_docstring_fechas_vienen_de_amortizacion():
-    """Inicio = cuota 1; culminación = fecha_pago de la última cuota pagada."""
+def test_docstring_usa_fecha_aprobacion_y_vigente():
+    """Fecha de aprobación del préstamo; culminación = última cuota pagada o VIGENTE."""
     import inspect
 
     from app.api.v1.endpoints.reportes import reportes_cedula as mod
 
     doc = inspect.getdoc(mod.get_reportes_por_cedula) or ""
-    assert "cuota 1" in doc.lower() or "amortización" in doc.lower()
+    assert "fecha_aprobacion" in doc.lower() or "fecha de aprobación" in doc.lower()
     assert "última cuota" in doc.lower() or "ultima cuota" in doc.lower()
     assert "VIGENTE" in doc
-    # Ya no debe basarse en min/max de la tabla pagos
     src = inspect.getsource(mod.get_reportes_por_cedula)
-    assert "numero_cuota == 1" in src
-    assert "func.max(Cuota.numero_cuota)" in src
+    assert "fecha_aprobacion" in src
+    assert "inicio_amort_map" not in src
     assert "primer_pago_map" not in src
     assert "ultimo_pago_map" not in src
+    assert "func.max(Cuota.numero_cuota)" in src
 
 
 def test_fecha_culminacion_o_vigente():
