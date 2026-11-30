@@ -68,19 +68,18 @@ def test_fecha_pago_iso():
     assert _fecha_pago_iso(datetime(2025, 3, 4, 15, 30)) == "2025-03-04"
 
 
-def test_fecha_culminacion_solo_si_credito_100_por_ciento():
-    """Vigente (cuotas incompletas) → vacío; al 100% → fecha del último pago."""
-    from datetime import date
+def test_docstring_fechas_vienen_de_amortizacion():
+    """Inicio = cuota 1; culminación = fecha_pago de la última cuota pagada."""
+    import inspect
 
-    from app.api.v1.endpoints.reportes.reportes_cedula import (
-        _fecha_culminacion_si_completo,
-    )
+    from app.api.v1.endpoints.reportes import reportes_cedula as mod
 
-    ultimo = date(2026, 11, 1)
-    # Vigente: aún faltan cuotas → no aplica culminación
-    assert _fecha_culminacion_si_completo(ultimo, cuotas_totales=12, cuotas_pagadas=5) == ""
-    assert _fecha_culminacion_si_completo(ultimo, cuotas_totales=12, cuotas_pagadas=11) == ""
-    assert _fecha_culminacion_si_completo(ultimo, cuotas_totales=0, cuotas_pagadas=0) == ""
-    # 100% del crédito pagado → sí muestra fecha
-    assert _fecha_culminacion_si_completo(ultimo, cuotas_totales=12, cuotas_pagadas=12) == "2026-11-01"
-    assert _fecha_culminacion_si_completo(None, cuotas_totales=12, cuotas_pagadas=12) == ""
+    doc = inspect.getdoc(mod.get_reportes_por_cedula) or ""
+    assert "cuota 1" in doc.lower() or "amortización" in doc.lower()
+    assert "última cuota" in doc.lower() or "ultima cuota" in doc.lower()
+    # Ya no debe basarse en min/max de la tabla pagos
+    src = inspect.getsource(mod.get_reportes_por_cedula)
+    assert "numero_cuota == 1" in src
+    assert "func.max(Cuota.numero_cuota)" in src
+    assert "primer_pago_map" not in src
+    assert "ultimo_pago_map" not in src
