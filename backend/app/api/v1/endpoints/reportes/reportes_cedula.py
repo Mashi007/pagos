@@ -60,6 +60,15 @@ def _fecha_pago_iso(val) -> str:
     return s[:10] if s else ""
 
 
+def _fecha_culminacion_o_vigente(fecha_ultima_cuota_pagada) -> str:
+    """
+    Si la última cuota del plan ya está pagada → su ``fecha_pago``.
+    Si no (crédito vigente) → literal ``VIGENTE``.
+    """
+    iso = _fecha_pago_iso(fecha_ultima_cuota_pagada)
+    return iso if iso else "VIGENTE"
+
+
 @router.get("/por-cedula")
 def get_reportes_por_cedula(db: Session = Depends(get_db)):
     """
@@ -70,7 +79,7 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
     cuotas: un abono parcial lo reduce), inicio del crédito (fecha de vencimiento
     de la cuota 1 en la tabla de amortización) y fecha de culminación
     (``cuotas.fecha_pago`` de la última cuota solo si esa cuota ya está pagada;
-    vacío si el crédito sigue vigente).
+    si no ha terminado de pagar el 100%, el literal ``VIGENTE``).
     """
     prestamos = (
         db.execute(
@@ -207,7 +216,9 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
                 "cuotas_atrasadas": atrasadas_map.get(p.id, 0),
                 "monto_cuotas_atrasadas": round(monto_atrasadas_map.get(p.id, 0), 2),
                 "inicio_credito": _fecha_pago_iso(inicio_amort_map.get(p.id)),
-                "fecha_culminacion": _fecha_pago_iso(culminacion_map.get(p.id)),
+                "fecha_culminacion": _fecha_culminacion_o_vigente(
+                    culminacion_map.get(p.id)
+                ),
             }
         )
     generado = datetime.now(ZoneInfo(TZ_NEGOCIO)).strftime("%Y-%m-%d %H:%M:%S")

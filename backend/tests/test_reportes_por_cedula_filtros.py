@@ -77,9 +77,21 @@ def test_docstring_fechas_vienen_de_amortizacion():
     doc = inspect.getdoc(mod.get_reportes_por_cedula) or ""
     assert "cuota 1" in doc.lower() or "amortización" in doc.lower()
     assert "última cuota" in doc.lower() or "ultima cuota" in doc.lower()
+    assert "VIGENTE" in doc
     # Ya no debe basarse en min/max de la tabla pagos
     src = inspect.getsource(mod.get_reportes_por_cedula)
     assert "numero_cuota == 1" in src
     assert "func.max(Cuota.numero_cuota)" in src
     assert "primer_pago_map" not in src
     assert "ultimo_pago_map" not in src
+
+
+def test_fecha_culminacion_o_vigente():
+    from datetime import date
+
+    from app.api.v1.endpoints.reportes.reportes_cedula import (
+        _fecha_culminacion_o_vigente,
+    )
+
+    assert _fecha_culminacion_o_vigente(None) == "VIGENTE"
+    assert _fecha_culminacion_o_vigente(date(2026, 5, 28)) == "2026-05-28"
