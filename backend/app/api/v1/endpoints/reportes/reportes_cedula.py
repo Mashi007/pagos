@@ -60,6 +60,15 @@ def _fecha_pago_iso(val) -> str:
     return s[:10] if s else ""
 
 
+def _fecha_culminacion_o_vigente(fecha_ultima_cuota_pagada) -> str:
+    """
+    Si la última cuota del plan ya está pagada → su ``fecha_pago``.
+    Si no (crédito vigente) → literal ``VIGENTE``.
+    """
+    iso = _fecha_pago_iso(fecha_ultima_cuota_pagada)
+    return iso if iso else "VIGENTE"
+
+
 @router.get("/por-cedula")
 def get_reportes_por_cedula(db: Session = Depends(get_db)):
     """
@@ -67,8 +76,10 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
     id préstamo, cédula, nombre, email (clientes.email), total financiamiento,
     total abono (pagos operativos), cuotas totales, cuotas pagadas,
     cuotas atrasadas (vencidas con saldo), monto atrasado (saldo pendiente de esas
-    cuotas: un abono parcial lo reduce), inicio del crédito (fecha del primer pago
-    operativo en ``pagos``) y fecha de culminación (fecha del último pago operativo).
+    cuotas: un abono parcial lo reduce), inicio del crédito (fecha de vencimiento
+    de la cuota 1 en la tabla de amortización) y fecha de culminación
+    (``cuotas.fecha_pago`` de la última cuota solo si esa cuota ya está pagada;
+    si no ha terminado de pagar el 100%, el literal ``VIGENTE``).
     """
     prestamos = (
         db.execute(
@@ -83,8 +94,8 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
     pagadas_map: dict = {}
     atrasadas_map: dict = {}
     monto_atrasadas_map: dict = {}
-    primer_pago_map: dict = {}
-    ultimo_pago_map: dict = {}
+    inicio_amort_map: dict = {}
+    culminacion_map: dict = {}
     hoy = hoy_negocio()
 
     if ids:
@@ -98,22 +109,54 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
         ).fetchall()
         abono_map = {r[0]: _safe_float(r[1]) for r in rows_abono}
 
-        rows_fechas_pago = db.execute(
+        # Inicio = vencimiento cuota 1; si falta, MIN(fecha_vencimiento) del plan.
+        # Siempre debe haber fecha cuando existe tabla de amortización.
+        rows_inicio = db.execute(
+            select(Cuota.prestamo_id, Cuota.fecha_vencimiento)
+            .where(
+                Cuota.prestamo_id.in_(ids),
+                Cuota.numero_cuota == 1,
+                Cuota.fecha_vencimiento.isnot(None),
+            )
+        ).fetchall()
+        inicio_amort_map = {r[0]: r[1] for r in rows_inicio}
+        rows_inicio_min = db.execute(
+            select(Cuota.prestamo_id, func.min(Cuota.fecha_vencimiento))
+            .where(
+                Cuota.prestamo_id.in_(ids),
+                Cuota.fecha_vencimiento.isnot(None),
+            )
+            .group_by(Cuota.prestamo_id)
+        ).fetchall()
+        for pid, fmin in rows_inicio_min:
+            if pid not in inicio_amort_map and fmin is not None:
+                inicio_amort_map[pid] = fmin
+
+        # Culminación = fecha_pago de la última cuota SOLO si está 100% pagada.
+        # Sin pago / pago parcial / última cuota impaga → no entra al map → "VIGENTE".
+        ultima_num = (
             select(
-                Pago.prestamo_id,
-                func.min(Pago.fecha_pago),
-                func.max(Pago.fecha_pago),
+                Cuota.prestamo_id.label("prestamo_id"),
+                func.max(Cuota.numero_cuota).label("n"),
+            )
+            .where(Cuota.prestamo_id.in_(ids))
+            .group_by(Cuota.prestamo_id)
+        ).subquery()
+        rows_culm = db.execute(
+            select(Cuota.prestamo_id, Cuota.fecha_pago)
+            .join(
+                ultima_num,
+                and_(
+                    Cuota.prestamo_id == ultima_num.c.prestamo_id,
+                    Cuota.numero_cuota == ultima_num.c.n,
+                ),
             )
             .where(
-                Pago.prestamo_id.in_(ids),
-                _expr_pago_operativo(),
-                Pago.fecha_pago.isnot(None),
+                Cuota.estado.in_(["PAGADO", "PAGO_ADELANTADO"]),
+                Cuota.fecha_pago.isnot(None),
             )
-            .group_by(Pago.prestamo_id)
         ).fetchall()
-        for pid, fmin, fmax in rows_fechas_pago:
-            primer_pago_map[pid] = fmin
-            ultimo_pago_map[pid] = fmax
+        culminacion_map = {r[0]: r[1] for r in rows_culm}
 
         rows_pagadas = db.execute(
             select(Cuota.prestamo_id, func.count())
@@ -185,8 +228,10 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
                 "cuotas_pagadas": pagadas_map.get(p.id, 0),
                 "cuotas_atrasadas": atrasadas_map.get(p.id, 0),
                 "monto_cuotas_atrasadas": round(monto_atrasadas_map.get(p.id, 0), 2),
-                "inicio_credito": _fecha_pago_iso(primer_pago_map.get(p.id)),
-                "fecha_culminacion": _fecha_pago_iso(ultimo_pago_map.get(p.id)),
+                "inicio_credito": _fecha_pago_iso(inicio_amort_map.get(p.id)),
+                "fecha_culminacion": _fecha_culminacion_o_vigente(
+                    culminacion_map.get(p.id)
+                ),
             }
         )
     generado = datetime.now(ZoneInfo(TZ_NEGOCIO)).strftime("%Y-%m-%d %H:%M:%S")
