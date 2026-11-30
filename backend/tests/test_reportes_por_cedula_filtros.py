@@ -66,3 +66,21 @@ def test_fecha_pago_iso():
     assert _fecha_pago_iso(None) == ""
     assert _fecha_pago_iso(date(2025, 3, 4)) == "2025-03-04"
     assert _fecha_pago_iso(datetime(2025, 3, 4, 15, 30)) == "2025-03-04"
+
+
+def test_fecha_culminacion_solo_si_credito_100_por_ciento():
+    """Vigente (cuotas incompletas) → vacío; al 100% → fecha del último pago."""
+    from datetime import date
+
+    from app.api.v1.endpoints.reportes.reportes_cedula import (
+        _fecha_culminacion_si_completo,
+    )
+
+    ultimo = date(2026, 11, 1)
+    # Vigente: aún faltan cuotas → no aplica culminación
+    assert _fecha_culminacion_si_completo(ultimo, cuotas_totales=12, cuotas_pagadas=5) == ""
+    assert _fecha_culminacion_si_completo(ultimo, cuotas_totales=12, cuotas_pagadas=11) == ""
+    assert _fecha_culminacion_si_completo(ultimo, cuotas_totales=0, cuotas_pagadas=0) == ""
+    # 100% del crédito pagado → sí muestra fecha
+    assert _fecha_culminacion_si_completo(ultimo, cuotas_totales=12, cuotas_pagadas=12) == "2026-11-01"
+    assert _fecha_culminacion_si_completo(None, cuotas_totales=12, cuotas_pagadas=12) == ""

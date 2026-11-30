@@ -60,6 +60,20 @@ def _fecha_pago_iso(val) -> str:
     return s[:10] if s else ""
 
 
+def _fecha_culminacion_si_completo(
+    ultimo_pago,
+    cuotas_totales: int,
+    cuotas_pagadas: int,
+) -> str:
+    """
+    Fecha del último pago operativo solo si el crédito está al 100%
+    (cuotas_pagadas >= cuotas_totales y hay plan). Si sigue vigente, vacío.
+    """
+    if cuotas_totales <= 0 or cuotas_pagadas < cuotas_totales:
+        return ""
+    return _fecha_pago_iso(ultimo_pago)
+
+
 @router.get("/por-cedula")
 def get_reportes_por_cedula(db: Session = Depends(get_db)):
     """
@@ -68,7 +82,8 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
     total abono (pagos operativos), cuotas totales, cuotas pagadas,
     cuotas atrasadas (vencidas con saldo), monto atrasado (saldo pendiente de esas
     cuotas: un abono parcial lo reduce), inicio del crédito (fecha del primer pago
-    operativo en ``pagos``) y fecha de culminación (fecha del último pago operativo).
+    operativo en ``pagos``) y fecha de culminación (último pago operativo solo si
+    el crédito está pagado al 100%; vacío si sigue vigente).
     """
     prestamos = (
         db.execute(
@@ -173,6 +188,8 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
                 cedula = cedula or row_cli[0]
                 nombre = nombre or row_cli[1]
                 email = row_cli[2] or ""
+        cuotas_totales = p.numero_cuotas or 0
+        cuotas_pagadas = pagadas_map.get(p.id, 0)
         items.append(
             {
                 "id_prestamo": p.id,
@@ -181,12 +198,16 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
                 "email": email,
                 "total_financiamiento": round(_safe_float(p.total_financiamiento), 2),
                 "total_abono": round(abono_map.get(p.id, 0), 2),
-                "cuotas_totales": p.numero_cuotas or 0,
-                "cuotas_pagadas": pagadas_map.get(p.id, 0),
+                "cuotas_totales": cuotas_totales,
+                "cuotas_pagadas": cuotas_pagadas,
                 "cuotas_atrasadas": atrasadas_map.get(p.id, 0),
                 "monto_cuotas_atrasadas": round(monto_atrasadas_map.get(p.id, 0), 2),
                 "inicio_credito": _fecha_pago_iso(primer_pago_map.get(p.id)),
-                "fecha_culminacion": _fecha_pago_iso(ultimo_pago_map.get(p.id)),
+                "fecha_culminacion": _fecha_culminacion_si_completo(
+                    ultimo_pago_map.get(p.id),
+                    cuotas_totales,
+                    cuotas_pagadas,
+                ),
             }
         )
     generado = datetime.now(ZoneInfo(TZ_NEGOCIO)).strftime("%Y-%m-%d %H:%M:%S")

@@ -1353,7 +1353,7 @@ class ReporteService {
 
 
 
-   * Columnas: ID préstamo | Cédula | Nombre | Total financiamiento | Total abono | Cuotas totales | Cuotas pagadas | Cuotas atrasadas | Saldo atrasado ($) | Inicio del crédito | Fecha de culminación.
+   * Columnas: ID préstamo | Cédula | Nombre | Total financiamiento | Total abono | Cuotas totales | Cuotas pagadas | Cuotas atrasadas | Saldo atrasado ($) | Inicio del crédito | Fecha de culminación (solo si el crédito está al 100%; vacío si vigente).
 
 
 
