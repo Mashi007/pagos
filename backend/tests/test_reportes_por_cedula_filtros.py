@@ -35,7 +35,9 @@ def test_excel_incluye_hora_de_generacion():
                 "id_prestamo": 1,
                 "cedula": "V1",
                 "nombre": "A",
-                "email": "",
+                "email": "a@x.com",
+                "telefono": "04141234567",
+                "modelo_moto": "DT 175",
                 "total_financiamiento": 100,
                 "total_abono": 40,
                 "cuotas_totales": 2,
@@ -50,6 +52,8 @@ def test_excel_incluye_hora_de_generacion():
                 "cedula": "V2",
                 "nombre": "B",
                 "email": "",
+                "telefono": "",
+                "modelo_moto": "",
                 "total_financiamiento": 200,
                 "total_abono": 200,
                 "cuotas_totales": 2,
@@ -65,14 +69,19 @@ def test_excel_incluye_hora_de_generacion():
     ws = openpyxl.load_workbook(io.BytesIO(contenido)).active
     assert "2026-11-15 02:50:00" in str(ws.cell(row=2, column=1).value)
     encabezados = [c.value for c in ws[5]]
+    assert encabezados.index("Email") + 1 == encabezados.index("Teléfono")
+    assert encabezados.index("Teléfono") + 1 == encabezados.index("Modelo de moto")
     assert "Saldo atrasado ($)" in encabezados
     assert "Fecha de aprobación" in encabezados
     assert "Inicio del crédito" not in encabezados
     assert "Fecha de culminación" in encabezados
-    assert ws.cell(row=6, column=11).value == "2025-01-10"
-    assert ws.cell(row=6, column=12).value == "VIGENTE"
-    assert ws.cell(row=7, column=11).value == "2025-02-01"
-    assert ws.cell(row=7, column=12).value == "2026-11-01"
+    assert ws.cell(row=6, column=4).value == "a@x.com"
+    assert ws.cell(row=6, column=5).value == "04141234567"
+    assert ws.cell(row=6, column=6).value == "DT 175"
+    assert ws.cell(row=6, column=13).value == "2025-01-10"
+    assert ws.cell(row=6, column=14).value == "VIGENTE"
+    assert ws.cell(row=7, column=13).value == "2025-02-01"
+    assert ws.cell(row=7, column=14).value == "2026-11-01"
 
 
 def test_fecha_pago_iso():
@@ -95,8 +104,12 @@ def test_docstring_usa_fecha_aprobacion_y_vigente():
     assert "fecha_aprobacion" in doc.lower() or "fecha de aprobación" in doc.lower()
     assert "última cuota" in doc.lower() or "ultima cuota" in doc.lower()
     assert "VIGENTE" in doc
+    assert "telefono" in doc.lower() or "teléfono" in doc.lower()
+    assert "modelo" in doc.lower()
     src = inspect.getsource(mod.get_reportes_por_cedula)
     assert "fecha_aprobacion" in src
+    assert "Cliente.telefono" in src
+    assert "modelo_vehiculo" in src
     assert "inicio_amort_map" not in src
     assert "primer_pago_map" not in src
     assert "ultimo_pago_map" not in src

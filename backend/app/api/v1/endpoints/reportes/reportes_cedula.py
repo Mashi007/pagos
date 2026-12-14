@@ -73,11 +73,12 @@ def _fecha_culminacion_o_vigente(fecha_ultima_cuota_pagada) -> str:
 def get_reportes_por_cedula(db: Session = Depends(get_db)):
     """
     Reporte por cédula (datos vivos de BD, sin caché):
-    id préstamo, cédula, nombre, email (clientes.email), total financiamiento,
-    total abono (pagos operativos), cuotas totales, cuotas pagadas,
-    cuotas atrasadas (vencidas con saldo), monto atrasado (saldo pendiente de esas
-    cuotas: un abono parcial lo reduce), fecha de aprobación
-    (``prestamos.fecha_aprobacion``) y fecha de culminación
+    id préstamo, cédula, nombre, email (clientes.email), teléfono
+    (``clientes.telefono``), modelo de moto (``prestamos.modelo_vehiculo``),
+    total financiamiento, total abono (pagos operativos), cuotas totales,
+    cuotas pagadas, cuotas atrasadas (vencidas con saldo), monto atrasado
+    (saldo pendiente de esas cuotas: un abono parcial lo reduce), fecha de
+    aprobación (``prestamos.fecha_aprobacion``) y fecha de culminación
     (``cuotas.fecha_pago`` de la última cuota solo si esa cuota ya está pagada;
     si no ha terminado de pagar el 100%, el literal ``VIGENTE``).
     """
@@ -165,39 +166,51 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
         ).fetchall()
         monto_atrasadas_map = {r[0]: _safe_float(r[1]) for r in rows_monto_atrasadas}
 
-    # Cliente en lote (evita N+1): cédula, nombre y email predeterminado.
+    # Cliente en lote (evita N+1): cédula, nombre, email y teléfono.
     cliente_ids = sorted(
         {int(p.cliente_id) for p in prestamos if getattr(p, "cliente_id", None)}
     )
-    cli_map: dict[int, tuple[str, str, str]] = {}
+    cli_map: dict[int, tuple[str, str, str, str]] = {}
     if cliente_ids:
-        for cid, ced, nom, eml in db.execute(
+        for cid, ced, nom, eml, tel in db.execute(
             select(
                 Cliente.id,
                 Cliente.cedula,
                 Cliente.nombres,
                 Cliente.email,
+                Cliente.telefono,
             ).where(Cliente.id.in_(cliente_ids))
         ).all():
-            cli_map[int(cid)] = (ced or "", nom or "", (eml or "").strip())
+            cli_map[int(cid)] = (
+                ced or "",
+                nom or "",
+                (eml or "").strip(),
+                (tel or "").strip(),
+            )
 
     items: List[dict] = []
     for p in prestamos:
         cedula = p.cedula or ""
         nombre = p.nombres or ""
         email = ""
+        telefono = ""
         if p.cliente_id is not None:
             row_cli = cli_map.get(int(p.cliente_id))
             if row_cli:
                 cedula = cedula or row_cli[0]
                 nombre = nombre or row_cli[1]
                 email = row_cli[2] or ""
+                telefono = row_cli[3] or ""
         items.append(
             {
                 "id_prestamo": p.id,
                 "cedula": cedula,
                 "nombre": nombre,
                 "email": email,
+                "telefono": telefono,
+                "modelo_moto": str(
+                    getattr(p, "modelo_vehiculo", None) or ""
+                ).strip(),
                 "total_financiamiento": round(_safe_float(p.total_financiamiento), 2),
                 "total_abono": round(abono_map.get(p.id, 0), 2),
                 "cuotas_totales": p.numero_cuotas or 0,
@@ -260,6 +273,8 @@ def _generar_excel_por_cedula(items: List[dict], generado: str = "") -> bytes:
             "Cédula",
             "Nombre",
             "Email",
+            "Teléfono",
+            "Modelo de moto",
             "Total financiamiento ($)",
             "Total abono ($)",
             "Cuotas totales",
@@ -277,6 +292,8 @@ def _generar_excel_por_cedula(items: List[dict], generado: str = "") -> bytes:
                 r.get("cedula", ""),
                 r.get("nombre", ""),
                 r.get("email", ""),
+                r.get("telefono", ""),
+                r.get("modelo_moto", ""),
                 r.get("total_financiamiento", 0),
                 r.get("total_abono", 0),
                 r.get("cuotas_totales", 0),
