@@ -15,6 +15,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.cliente import Cliente
 from app.models.cuota import Cuota
+from app.models.modelo_vehiculo import ModeloVehiculo
 from app.models.pago import Pago
 from app.models.prestamo import Prestamo
 from app.services.cuota_estado import TZ_NEGOCIO, hoy_negocio
@@ -74,7 +75,9 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
     """
     Reporte por cédula (datos vivos de BD, sin caché):
     id préstamo, cédula, nombre, email (clientes.email), teléfono
-    (``clientes.telefono``), modelo de moto (``prestamos.modelo_vehiculo``),
+    (``clientes.telefono``), modelo de moto (texto ``prestamos.modelo_vehiculo``
+    o, si falta, nombre en catálogo ``modelos_vehiculos`` por
+    ``prestamos.modelo_vehiculo_id``),
     total financiamiento, total abono (pagos operativos), cuotas totales,
     cuotas pagadas, cuotas atrasadas (vencidas con saldo), monto atrasado
     (saldo pendiente de esas cuotas: un abono parcial lo reduce), fecha de
@@ -188,6 +191,25 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
                 (tel or "").strip(),
             )
 
+    # Modelo: texto en préstamo; si vacío, catálogo por modelo_vehiculo_id.
+    modelo_ids = sorted(
+        {
+            int(mid)
+            for mid in (
+                getattr(p, "modelo_vehiculo_id", None) for p in prestamos
+            )
+            if mid is not None
+        }
+    )
+    modelo_catalogo_map: dict[int, str] = {}
+    if modelo_ids:
+        for mid, nombre_mod in db.execute(
+            select(ModeloVehiculo.id, ModeloVehiculo.modelo).where(
+                ModeloVehiculo.id.in_(modelo_ids)
+            )
+        ).all():
+            modelo_catalogo_map[int(mid)] = str(nombre_mod or "").strip()
+
     items: List[dict] = []
     for p in prestamos:
         cedula = p.cedula or ""
@@ -201,6 +223,11 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
                 nombre = nombre or row_cli[1]
                 email = row_cli[2] or ""
                 telefono = row_cli[3] or ""
+        modelo_texto = str(getattr(p, "modelo_vehiculo", None) or "").strip()
+        mid = getattr(p, "modelo_vehiculo_id", None)
+        modelo_moto = modelo_texto or (
+            modelo_catalogo_map.get(int(mid), "") if mid is not None else ""
+        )
         items.append(
             {
                 "id_prestamo": p.id,
@@ -208,9 +235,7 @@ def get_reportes_por_cedula(db: Session = Depends(get_db)):
                 "nombre": nombre,
                 "email": email,
                 "telefono": telefono,
-                "modelo_moto": str(
-                    getattr(p, "modelo_vehiculo", None) or ""
-                ).strip(),
+                "modelo_moto": modelo_moto,
                 "total_financiamiento": round(_safe_float(p.total_financiamiento), 2),
                 "total_abono": round(abono_map.get(p.id, 0), 2),
                 "cuotas_totales": p.numero_cuotas or 0,

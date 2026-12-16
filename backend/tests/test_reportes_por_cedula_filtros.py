@@ -110,6 +110,8 @@ def test_docstring_usa_fecha_aprobacion_y_vigente():
     assert "fecha_aprobacion" in src
     assert "Cliente.telefono" in src
     assert "modelo_vehiculo" in src
+    assert "modelo_vehiculo_id" in src
+    assert "ModeloVehiculo" in src
     assert "inicio_amort_map" not in src
     assert "primer_pago_map" not in src
     assert "ultimo_pago_map" not in src
