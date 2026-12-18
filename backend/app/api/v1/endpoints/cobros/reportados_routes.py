@@ -62,15 +62,15 @@ from app.services.cobros.pago_reportado_documento import (
 from app.services.cobros.cedula_reportar_bs_service import (
     load_autorizados_bs_claves,
     cedula_coincide_autorizados_bs,
-    fuente_tasa_bs_efectiva_para_cedula,
+)
+from app.services.cobros.pago_reportado_pasar_moneda import (
+    ErrorPasarReportadoMoneda,
+    resolver_montos_al_pasar_reportado,
 )
 from app.services.tasa_cambio_service import (
-    convertir_bs_a_usd,
     normalizar_fuente_tasa,
-    obtener_tasa_por_fecha,
     obtener_tasas_por_fechas,
     tasa_y_equivalente_usd_excel,
-    valor_tasa_para_fuente,
 )
 from app.services.pagos_gmail.gemini_async import (
     compare_form_with_image_async,
@@ -1002,64 +1002,26 @@ def _crear_pago_desde_reportado_y_aplicar_cuotas(
         return
     _rechazar_aprobacion_si_documento_ya_en_pagos(db, pr)
     fecha_ts = datetime.combine(pr.fecha_pago, dt_time.min) if pr.fecha_pago else datetime.now()
-    # Misma semántica que listado/recibo: default BS (server_default de pagos_reportados).
-    # Default USD aquí omitía conversión y cargaba bolívares como monto_pagado (daña KPIs).
-    moneda_pr = ((getattr(pr, "moneda", None) or "BS") or "").strip().upper()
-    if moneda_pr == "USDT":
-        moneda_pr = "USD"
-    monto_float = float(pr.monto or 0)
-    monto_bs_original: Optional[float] = None
-    tasa_aplicada: Optional[float] = None
-    fecha_tasa_ref: Optional[date] = None
-    if moneda_pr == "BS":
-        if not pr.fecha_pago:
-            raise HTTPException(
-                status_code=400,
-                detail="Fecha de pago requerida para convertir bolivares a USD al aplicar a cuotas.",
-            )
-        tasa_obj = obtener_tasa_por_fecha(db, pr.fecha_pago)
-        if tasa_obj is None:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "No hay tasa de cambio oficial registrada para la fecha de pago "
-                    f"{pr.fecha_pago.isoformat()}. Registre la tasa antes de aprobar pagos en bolívares."
-                ),
-            )
-        fuente = fuente_tasa_bs_efectiva_para_cedula(
+    # Reporte en BS de cédula autorizada: el pago de cartera queda en BS.
+    cedula_bs = (
+        f"{(pr.tipo_cedula or '').strip().upper()}{(pr.numero_cedula or '').strip()}"
+        .replace("-", "")
+        .replace(" ", "")
+    )
+    try:
+        montos_pase = resolver_montos_al_pasar_reportado(
             db,
-            f"{(pr.tipo_cedula or '').strip().upper()}{(pr.numero_cedula or '').strip()}".replace(
-                "-", ""
-            ).replace(" ", ""),
-            fuente_almacenada=getattr(pr, "fuente_tasa_cambio", None),
+            pr,
+            cedula_raw=cedula_bs,
+            contexto="aprobar",
         )
-        if not fuente:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "No hay tasa de cambio configurada para esta cédula en bolívares. "
-                    "Verifique Pago Bs. antes de aprobar."
-                ),
-            )
-        tasa_res = valor_tasa_para_fuente(tasa_obj, fuente)
-        if tasa_res is None or float(tasa_res) <= 0:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"No hay tasa {fuente.upper()} registrada para la fecha de pago "
-                    f"{pr.fecha_pago.isoformat()}. Registre la tasa en Tasas de cambio antes de aprobar."
-                ),
-            )
-        tasa_aplicada = float(tasa_res)
-        monto_bs_original = monto_float
-        try:
-            monto_float = convertir_bs_a_usd(monto_bs_original, tasa_aplicada)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
-        fecha_tasa_ref = pr.fecha_pago
-    elif moneda_pr != "USD":
-        raise HTTPException(status_code=400, detail=f"Moneda no soportada al importar desde cobros: {moneda_pr}")
-    monto = Decimal(str(round(monto_float, 2)))
+    except ErrorPasarReportadoMoneda as e:
+        raise HTTPException(status_code=400, detail=e.mensaje) from e
+    moneda_pr = montos_pase.moneda_registro
+    monto_bs_original = montos_pase.monto_bs_original
+    tasa_aplicada = montos_pase.tasa_cambio_bs_usd
+    fecha_tasa_ref = montos_pase.fecha_tasa_referencia
+    monto = Decimal(str(round(montos_pase.monto_pagado_usd, 2)))
     if monto <= 0:
         raise HTTPException(status_code=400, detail="El monto del reporte debe ser mayor que cero.")
     ref_pago = (num_doc or num_doc_raw or "Cobros")[:100]

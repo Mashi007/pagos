@@ -1149,6 +1149,10 @@ def buscar_pagos_por_serial(
                 "cedula": (p.cedula_cliente or "").strip() or None,
                 "numero_documento": (p.numero_documento or "").strip() or None,
                 "monto_pagado": to_float(p.monto_pagado),
+                "moneda_registro": (getattr(p, "moneda_registro", None) or "").strip() or None,
+                "monto_bs_original": to_float(p.monto_bs_original)
+                if getattr(p, "monto_bs_original", None) is not None
+                else None,
                 "fecha_pago": format_date_iso(p.fecha_pago) if p.fecha_pago else None,
                 "estado": (p.estado or "").strip() or None,
                 "institucion_bancaria": (p.institucion_bancaria or "").strip() or None,
@@ -1195,6 +1199,10 @@ def buscar_pagos_por_serial(
                 "cedula": ced or None,
                 "numero_documento": op or None,
                 "monto_pagado": to_float(pr.monto),
+                "moneda_registro": (getattr(pr, "moneda", None) or "BS").strip() or "BS",
+                "monto_bs_original": to_float(pr.monto)
+                if ((getattr(pr, "moneda", None) or "BS").strip().upper() == "BS")
+                else None,
                 "fecha_pago": format_date_iso(pr.fecha_pago) if pr.fecha_pago else None,
                 "estado": (pr.estado or "").strip() or None,
                 "institucion_bancaria": (pr.institucion_financiera or "").strip() or None,
