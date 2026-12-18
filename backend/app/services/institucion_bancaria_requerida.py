@@ -25,8 +25,22 @@ _PLACEHOLDERS = frozenset(
         "excel",
         "deposito",
         "depósito",
+        "revision_manual",
+        "revision manual",
     }
 )
+
+MSG_BANCO_OCR_NO_LEIDO = (
+    "No se pudo leer el banco del comprobante. "
+    "Tome otra foto más clara e intente de nuevo."
+)
+
+
+def es_marcador_banco_revision_manual(valor: Optional[str]) -> bool:
+    """True si el banco es el marcador técnico OCR (no es un emisor real)."""
+    t = (valor or "").strip().upper().replace(" ", "_")
+    return t == "REVISION_MANUAL"
+
 
 _RE_RAPICREDIT = re.compile(
     r"^(?:bapi|raph|rapi)[\s\-_.]*credi(?:t)?(?:[\s\-_,.]*c\.?\s*a\.?)?$"
@@ -44,6 +58,8 @@ def es_institucion_bancaria_valida(valor: Optional[str]) -> bool:
     """True si el texto es un banco/emisor usable para guardar."""
     t = (valor or "").strip()
     if not t:
+        return False
+    if es_marcador_banco_revision_manual(t):
         return False
     low = t.lower()
     if low in _PLACEHOLDERS:
@@ -69,6 +85,8 @@ def error_si_falta_institucion(valor: Optional[str]) -> Optional[str]:
     if es_institucion_bancaria_valida(valor):
         return None
     t = (valor or "").strip()
+    if es_marcador_banco_revision_manual(t):
+        return MSG_BANCO_OCR_NO_LEIDO
     es_rapi = bool(
         t
         and (

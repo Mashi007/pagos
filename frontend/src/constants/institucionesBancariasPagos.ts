@@ -65,6 +65,7 @@ export function esInstitucionBancariaValidaParaGuardar(
 ): boolean {
   const t = (valor || '').trim()
   if (!t) return false
+  if (t.toUpperCase().replace(/\s+/g, '_') === 'REVISION_MANUAL') return false
   if (PLACEHOLDERS_INSTITUCION.has(t.toLowerCase())) return false
   const c = compactInstitucion(t)
   if (RAPICREDIT_COMPACT.has(c)) return false
@@ -77,6 +78,9 @@ export function mensajeSiFaltaInstitucion(
 ): string | null {
   if (esInstitucionBancariaValidaParaGuardar(valor)) return null
   const t = (valor || '').trim()
+  if (t.toUpperCase().replace(/\s+/g, '_') === 'REVISION_MANUAL') {
+    return 'No se pudo leer el banco del comprobante. Tome otra foto más clara e intente de nuevo.'
+  }
   const c = compactInstitucion(t)
   if (t && (RAPICREDIT_COMPACT.has(c) || /rapi[\s\-_.]*credi/i.test(t))) {
     return 'RapiCredit es el beneficiario, no el banco. Indique la institución emisora.'
