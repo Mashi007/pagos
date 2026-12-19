@@ -170,6 +170,10 @@ from app.services.pago_registro_moneda import (
     resolver_monto_registro_pago,
     preload_autorizados_bs,
 )
+from app.services.cobros.pago_reportado_pasar_moneda import (
+    ErrorPasarReportadoMoneda,
+    resolver_montos_al_pasar_reportado,
+)
 from app.services.pago_huella_funcional import (
     conflicto_huella_para_creacion,
     contar_prestamos_con_huella_funcional_duplicada,
@@ -1810,107 +1814,27 @@ def importar_un_pago_reportado_a_pagos(
             prestamo_id=prestamo_id,
         )
 
-    # Default BS: alineado con server_default / listado; USD omitía conversión Bs→USD.
-    moneda_pr = (getattr(pr, "moneda", None) or "BS").strip().upper()
-
-    if moneda_pr == "USDT":
-
-        moneda_pr = "USD"
-
-    monto = float(pr.monto or 0)
-
-    monto_bs_original = None
-
-    tasa_aplicada = None
-
-    fecha_tasa_ref = None
-
-    if moneda_pr == "BS":
-
-        if not cedula_autorizada_para_bs(db, cedula_raw):
-
-            return _err_con_pce(
-
-                "Cedula no autorizada para pagos en bolivares",
-
-                cedula_cliente=cedula_raw,
-
-                prestamo_id=prestamo_id,
-
-            )
-
-        if not pr.fecha_pago:
-
-            return _err_con_pce(
-
-                "Fecha de pago requerida para convertir bolivares a USD",
-
-                cedula_cliente=cedula_raw,
-
-                prestamo_id=prestamo_id,
-
-            )
-
-        tasa_obj = obtener_tasa_por_fecha(db, pr.fecha_pago)
-
-        if tasa_obj is None:
-
-            return _err_con_pce(
-
-                "No hay tasa de cambio registrada para la fecha de pago "
-
-                f"{pr.fecha_pago.isoformat()}; no se puede importar en bolivares",
-
-                cedula_cliente=cedula_raw,
-
-                prestamo_id=prestamo_id,
-
-            )
-
-        fuente = fuente_tasa_bs_efectiva_para_cedula(
+    # Default BS: alineado con server_default / listado. El reporte en BS se deja en BS.
+    try:
+        montos_pase = resolver_montos_al_pasar_reportado(
             db,
-            cedula_raw.replace("-", "").replace(" ", ""),
-            fuente_almacenada=getattr(pr, "fuente_tasa_cambio", None),
+            pr,
+            cedula_raw=cedula_raw,
+            contexto="importar",
         )
-        if not fuente:
-            return _err_con_pce(
-                "No hay tasa de cambio configurada para esta cédula en bolívares",
-                cedula_cliente=cedula_raw,
-                prestamo_id=prestamo_id,
-            )
-        tasa_res = valor_tasa_para_fuente(tasa_obj, fuente)
-        if tasa_res is None or float(tasa_res) <= 0:
-            return _err_con_pce(
-                f"No hay tasa {fuente.upper()} para la fecha de pago {pr.fecha_pago.isoformat()}; "
-                "no se puede importar en bolívares",
-                cedula_cliente=cedula_raw,
-                prestamo_id=prestamo_id,
-            )
-        tasa_aplicada = float(tasa_res)
-
-        monto_bs_original = monto
-
-        try:
-
-            monto = convertir_bs_a_usd(monto_bs_original, tasa_aplicada)
-
-        except ValueError as e:
-
-            return _err_con_pce(str(e), cedula_cliente=cedula_raw, prestamo_id=prestamo_id)
-
-        fecha_tasa_ref = pr.fecha_pago
-
-    elif moneda_pr != "USD":
-
+    except ErrorPasarReportadoMoneda as e:
         return _err_con_pce(
-
-            f"Moneda no soportada en importacion: {moneda_pr}",
-
+            e.mensaje,
             cedula_cliente=cedula_raw,
-
             prestamo_id=prestamo_id,
-
         )
+
+    moneda_pr = montos_pase.moneda_registro
+    monto = montos_pase.monto_pagado_usd
+    monto_bs_original = montos_pase.monto_bs_original
+    tasa_aplicada = montos_pase.tasa_cambio_bs_usd
+    fecha_tasa_ref = montos_pase.fecha_tasa_referencia
+
 
     if monto < _MIN_MONTO_PAGADO:
 

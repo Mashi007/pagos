@@ -35,6 +35,7 @@ import {
 } from '../../components/ui/table'
 import { formatDate } from '../../utils'
 import { pagoService, type Pago } from '../../services/pagoService'
+import { MontoPagoRegistrado } from './MontoPagoRegistrado'
 import { toast } from 'sonner'
 import { getErrorDetail, getErrorMessage } from '../../types/errors'
 
@@ -58,6 +59,8 @@ type SerialHit = {
   cedula: string | null
   numero_documento: string | null
   monto_pagado: number | null
+  moneda_registro?: string | null
+  monto_bs_original?: number | null
   fecha_pago: string | null
   estado: string | null
   institucion_bancaria: string | null
@@ -599,11 +602,13 @@ export function PagosListResumen({
                             {hit.numero_documento || '—'}
                           </td>
                           <td className="px-3 py-2 text-right">
-                            $
-                            {(hit.monto_pagado != null
-                              ? Number(hit.monto_pagado)
-                              : 0
-                            ).toFixed(2)}
+                            <MontoPagoRegistrado
+                              pago={{
+                                monto_pagado: hit.monto_pagado,
+                                moneda_registro: hit.moneda_registro,
+                                monto_bs_original: hit.monto_bs_original,
+                              }}
+                            />
                           </td>
                           <td className="px-3 py-2">
                             {hit.fecha_pago ? formatDate(hit.fecha_pago) : '—'}
@@ -845,12 +850,7 @@ export function PagosListResumen({
                         </TableCell>
                         <TableCell>{formatDate(pago.fecha_pago)}</TableCell>
                         <TableCell>
-                          $
-                          {typeof pago.monto_pagado === 'number'
-                            ? pago.monto_pagado.toFixed(2)
-                            : parseFloat(
-                                String(pago.monto_pagado || 0)
-                              ).toFixed(2)}
+                          <MontoPagoRegistrado pago={pago} />
                         </TableCell>
                         <TableCell>{getEstadoBadge(pago.estado)}</TableCell>
                         <TableCell>{pago.numero_documento ?? '-'}</TableCell>
