@@ -21,12 +21,15 @@ def test_es_institucion_valida():
     assert not es_institucion_bancaria_valida("Otros")
     assert not es_institucion_bancaria_valida("RAPICREDIT")
     assert not es_institucion_bancaria_valida("RAPI-CREDIT, C.A.")
+    assert not es_institucion_bancaria_valida("REVISION_MANUAL")
+    assert not es_institucion_bancaria_valida("REVISION MANUAL")
 
 
 def test_error_si_falta():
     assert error_si_falta_institucion("Mercantil") is None
     assert "obligatoria" in (error_si_falta_institucion("") or "").lower()
     assert "beneficiario" in (error_si_falta_institucion("RAPICREDIT") or "").lower()
+    assert "banco" in (error_si_falta_institucion("REVISION_MANUAL") or "").lower()
 
 
 def test_normalizar_requiere():

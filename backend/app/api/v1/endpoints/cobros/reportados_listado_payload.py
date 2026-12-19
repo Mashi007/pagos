@@ -624,6 +624,20 @@ def _list_pagos_reportados_payload(
     """
     _extender_timeout_listado_cobros(db)
     fecha_desde, fecha_hasta = _clamp_fechas_listado_cobros(fecha_desde, fecha_hasta)
+    # Banco REVISION_MANUAL = OCR sin emisor: no entra a revisión; se elimina de la cola.
+    try:
+        from app.services.cobros.eliminar_reportados_cola import (
+            purgar_reportados_banco_revision_manual_hasta_vaciar,
+        )
+
+        purgar_reportados_banco_revision_manual_hasta_vaciar(db)
+    except Exception as e:
+        logger.warning("[COBROS] purga banco REVISION_MANUAL falló: %s", e)
+        try:
+            db.rollback()
+        except Exception:
+            pass
+    _extender_timeout_listado_cobros(db)
     # Repeated documents remain queued; listing them must never delete reports.
     if cedula and str(cedula).strip():
         _reencolar_escaner_infopagos_aprobado_sin_gestion_por_cedula(
@@ -661,7 +675,12 @@ def _list_pagos_reportados_payload(
 
     # Cola manual: pendiente / en_revision que NO cumplen validadores.
     # `aprobado` ya no entra en la cola por defecto (se accede solo via filtro explicito).
+    from app.services.cobros.eliminar_reportados_cola import (
+        condicion_banco_revision_manual,
+    )
+
     wh = _where_clauses_cola_reportados(estado, incluir_exportados, exportados_subq, filtros)
+    wh.append(~condicion_banco_revision_manual())
     wh_primer_scope = (
         _where_clauses_cola_reportados(None, incluir_exportados, exportados_subq, filtros)
         if estado in ("pendiente", "en_revision")
@@ -841,6 +860,20 @@ def _kpis_pagos_reportados_payload(
     Si `manual_queue_counts` viene del listado (mismo barrido), no se vuelve a escanear la cola.
     """
     _extender_timeout_listado_cobros(db)
+    if manual_queue_counts is None:
+        try:
+            from app.services.cobros.eliminar_reportados_cola import (
+                purgar_reportados_banco_revision_manual_hasta_vaciar,
+            )
+
+            purgar_reportados_banco_revision_manual_hasta_vaciar(db)
+        except Exception as e:
+            logger.warning("[COBROS] purga banco REVISION_MANUAL (kpis) falló: %s", e)
+            try:
+                db.rollback()
+            except Exception:
+                pass
+        _extender_timeout_listado_cobros(db)
     fecha_desde, fecha_hasta = _clamp_fechas_listado_cobros(fecha_desde, fecha_hasta)
     filtros = _filtros_fecha_cedula_institucion_reportados(
         fecha_desde=fecha_desde,
@@ -872,7 +905,12 @@ def _kpis_pagos_reportados_payload(
         counts["en_revision"] = int(manual_queue_counts.get("en_revision", 0))
     else:
         exportados_subq = select(PagoReportadoExportado.pago_reportado_id)
+        from app.services.cobros.eliminar_reportados_cola import (
+            condicion_banco_revision_manual,
+        )
+
         wh_kpi = _where_clauses_cola_reportados(None, incluir_exportados, exportados_subq, filtros)
+        wh_kpi.append(~condicion_banco_revision_manual())
         wh_kpi_scan = list(wh_kpi) + _clausulas_filtro_falla_validadores_scan(
             db, estado=None
         )

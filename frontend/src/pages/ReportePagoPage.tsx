@@ -282,10 +282,13 @@ const MENSAJE_COBROS_REVISION_MANUAL =
   'Su reporte se enviará a revisión manual. ' +
   'Por integridad de cobranza usted no puede modificar banco, fecha, monto ni operación.'
 
+const MENSAJE_COBROS_BANCO_NO_LEIDO =
+  'No se pudo leer el banco del comprobante. Tome otra foto más clara e intente de nuevo.'
+
 /** Marcadores técnicos solo para BD (NOT NULL) en cola revisión. No son datos del cliente.
  * Fecha: ya no se usa 1970-01-01; si falta OCR se envía hoy Caracas (provisional).
+ * Banco: si el OCR no leyó el emisor, no se envía REVISION_MANUAL; el cliente reintenta la foto.
  */
-const COBROS_REV_INST = 'REVISION_MANUAL'
 const COBROS_REV_MONTO = '0.01'
 
 /** Unico por envio: evita falso duplicado en ventana anti-doble-click entre clientes distintos. */
@@ -1022,7 +1025,7 @@ export default function ReportePagoPage({
       return
     }
 
-    // Cobros: sin digitación. OCR incompleto → marcadores técnicos + revisión.
+    // Cobros: sin digitación. OCR incompleto → revisión, salvo banco no leído (reintentar foto).
     let institucionParaApi = institucionFinal
     let fechaEfectivaParaApi = fechaReporteEfectivaYmd(fechaPago)
     let numeroParaApi = numeroDocumento.trim()
@@ -1042,7 +1045,8 @@ export default function ReportePagoPage({
       if (forzarRevisionCobros) {
         setRequiereRevisionManualOcr(true)
         if (mensajeSiFaltaInstitucion(institucionParaApi)) {
-          institucionParaApi = COBROS_REV_INST
+          showNotification('error', MENSAJE_COBROS_BANCO_NO_LEIDO)
+          return
         }
         if (!validarFechaPago(fechaEfectivaParaApi).valido) {
           const desdeDcme = fechaPagoDesdeBloqueDcmeMercantil(numeroParaApi)
@@ -1341,7 +1345,12 @@ export default function ReportePagoPage({
             )
           if (incompleto) {
             setRequiereRevisionManualOcr(true)
-            showNotification('error', MENSAJE_COBROS_REVISION_MANUAL)
+            showNotification(
+              'error',
+              mensajeSiFaltaInstitucion(instFinalLocal)
+                ? MENSAJE_COBROS_BANCO_NO_LEIDO
+                : MENSAJE_COBROS_REVISION_MANUAL
+            )
           } else {
             setRequiereRevisionManualOcr(false)
             dismissNotification()
@@ -1361,7 +1370,7 @@ export default function ReportePagoPage({
           'error',
           isInfopagos
             ? mensajeErrorDigitalizarComprobante(res.error || '')
-            : MENSAJE_COBROS_REVISION_MANUAL
+            : MENSAJE_COBROS_BANCO_NO_LEIDO
         )
       }
       setStep(7)
@@ -1371,7 +1380,7 @@ export default function ReportePagoPage({
         'error',
         isInfopagos
           ? mensajeErrorDigitalizarComprobante(e?.message || '')
-          : MENSAJE_COBROS_REVISION_MANUAL
+          : MENSAJE_COBROS_BANCO_NO_LEIDO
       )
       setStep(7)
     } finally {

@@ -233,6 +233,57 @@ def kpis_pagos_reportados(
     )
 
 
+def _listado_kpis_sin_banco_revision_manual(payload: Any) -> Any:
+    """Quita de un payload cacheado filas cuyo banco es el marcador OCR REVISION_MANUAL."""
+    if not isinstance(payload, dict):
+        return payload
+    items = payload.get("items")
+    if not isinstance(items, list) or not items:
+        return payload
+    from app.services.institucion_bancaria_requerida import (
+        es_marcador_banco_revision_manual,
+    )
+
+    kept: List[Any] = []
+    dropped_por_estado: Dict[str, int] = {}
+    for it in items:
+        if isinstance(it, dict):
+            inst = it.get("institucion_financiera")
+            estado_it = str(it.get("estado") or "").strip()
+        else:
+            inst = getattr(it, "institucion_financiera", None)
+            estado_it = str(getattr(it, "estado", "") or "").strip()
+        if es_marcador_banco_revision_manual(inst if isinstance(inst, str) else None):
+            dropped_por_estado[estado_it] = dropped_por_estado.get(estado_it, 0) + 1
+            continue
+        kept.append(it)
+    dropped = sum(dropped_por_estado.values())
+    if dropped <= 0:
+        return payload
+    out = dict(payload)
+    out["items"] = kept
+    try:
+        out["total"] = max(0, int(out.get("total") or 0) - dropped)
+    except (TypeError, ValueError):
+        pass
+    kpis = out.get("kpis")
+    if isinstance(kpis, dict):
+        kpis_out = dict(kpis)
+        for st, n in dropped_por_estado.items():
+            if st in kpis_out:
+                try:
+                    kpis_out[st] = max(0, int(kpis_out.get(st) or 0) - n)
+                except (TypeError, ValueError):
+                    pass
+        if "total" in kpis_out:
+            try:
+                kpis_out["total"] = max(0, int(kpis_out.get("total") or 0) - dropped)
+            except (TypeError, ValueError):
+                pass
+        out["kpis"] = kpis_out
+    return out
+
+
 def _lanzar_revalidacion_listado_kpis_background(
     cache_payload: str,
     *,
@@ -372,6 +423,27 @@ def list_pagos_reportados_y_kpis(
     except Exception:
         pass
 
+    # Purga antes del caché: listado-y-kpis no debe servir filas con banco REVISION_MANUAL.
+    purga_revision_manual_n = 0
+    try:
+        from app.services.cobros.eliminar_reportados_cola import (
+            purgar_reportados_banco_revision_manual_hasta_vaciar,
+        )
+
+        purga_revision_manual_n = int(
+            purgar_reportados_banco_revision_manual_hasta_vaciar(db) or 0
+        )
+    except Exception as e:
+        logger.warning("[COBROS] purga banco REVISION_MANUAL (listado-y-kpis): %s", e)
+        try:
+            db.rollback()
+        except Exception:
+            pass
+    try:
+        db.execute(text("SET LOCAL statement_timeout = 240000"))
+    except Exception:
+        pass
+
     cache_payload = _cobros_listado_kpis_cache_key_payload(
         estado=estado,
         fecha_desde=fecha_desde,
@@ -386,6 +458,7 @@ def list_pagos_reportados_y_kpis(
     )
     skip_cache = bool(
         fresh
+        or purga_revision_manual_n > 0
         or (cedula and str(cedula).strip())
         or (institucion and str(institucion).strip())
         or (banco and str(banco).strip())
@@ -394,7 +467,7 @@ def list_pagos_reportados_y_kpis(
     if not skip_cache:
         cached = _cobros_listado_kpis_cache_get(cache_payload)
         if cached is not None:
-            return cached
+            return _listado_kpis_sin_banco_revision_manual(cached)
     else:
         cached = None
 
@@ -409,12 +482,12 @@ def list_pagos_reportados_y_kpis(
                 "[COBROS_CACHE] listado-y-kpis stale inmediato (single-flight en curso, key=%s)",
                 _cobros_listado_kpis_storage_key(cache_payload),
             )
-            return stale_wait
+            return _listado_kpis_sin_banco_revision_manual(stale_wait)
         wait_deadline = time.monotonic() + _COBROS_LISTADO_KPIS_SINGLEFLIGHT_WAIT_SEC
         while time.monotonic() < wait_deadline:
             cached_wait = _cobros_listado_kpis_cache_get(cache_payload)
             if cached_wait is not None:
-                return cached_wait
+                return _listado_kpis_sin_banco_revision_manual(cached_wait)
             time.sleep(0.1)
 
     # Stale-while-revalidate: en un cache miss normal (sin `fresh` ni busqueda por
@@ -444,7 +517,7 @@ def list_pagos_reportados_y_kpis(
                 "[COBROS_CACHE] listado-y-kpis stale-while-revalidate (key=%s)",
                 _cobros_listado_kpis_storage_key(cache_payload),
             )
-            return stale_now
+            return _listado_kpis_sin_banco_revision_manual(stale_now)
 
     try:
         def _compute_payload() -> dict:
@@ -507,7 +580,7 @@ def list_pagos_reportados_y_kpis(
                 "[COBROS_CACHE] listado-y-kpis devolviendo stale cache por error de cálculo: %s",
                 e,
             )
-            return fallback
+            return _listado_kpis_sin_banco_revision_manual(fallback)
         logger.exception(
             "[COBROS listado-y-kpis] error sin cache stale (key=%s): %s",
             _cobros_listado_kpis_storage_key(cache_payload),
@@ -2032,7 +2105,16 @@ def editar_pago_reportado(
         if body.fecha_pago is not None:
             pr.fecha_pago = body.fecha_pago
         if body.institucion_financiera is not None:
-            pr.institucion_financiera = (body.institucion_financiera or "").strip()[:100] or pr.institucion_financiera
+            inst_new = (body.institucion_financiera or "").strip()[:100]
+            if inst_new:
+                from app.services.institucion_bancaria_requerida import (
+                    error_si_falta_institucion,
+                )
+
+                err_inst = error_si_falta_institucion(inst_new)
+                if err_inst:
+                    raise HTTPException(status_code=400, detail=err_inst)
+                pr.institucion_financiera = inst_new
         if body.numero_operacion is not None:
             from app.services.pagos_gmail.parse_campos_comprobante import (
                 sanitizar_numero_operacion_comprobante,

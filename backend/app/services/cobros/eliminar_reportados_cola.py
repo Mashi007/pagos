@@ -9,15 +9,100 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Sequence
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, defer
 
 from app.models.pago_reportado import PagoReportado
+from app.services.institucion_bancaria_requerida import (
+    es_marcador_banco_revision_manual,
+)
 
 logger = logging.getLogger(__name__)
 
 MAX_ELIMINAR_SELECCIONADOS = 80
 ESTADOS_ELIMINABLES_COLA = frozenset({"pendiente", "en_revision", "importado"})
+_PURGE_REVISION_MANUAL_LIMIT = 400
+_PURGE_REVISION_MANUAL_MAX_BATCHES = 20
+
+
+def condicion_banco_revision_manual():
+    """WHERE: institucion_financiera es el marcador OCR REVISION_MANUAL."""
+    inst = func.upper(func.trim(func.coalesce(PagoReportado.institucion_financiera, "")))
+    return or_(inst == "REVISION_MANUAL", inst == "REVISION MANUAL")
+
+
+def purgar_reportados_banco_revision_manual(
+    db: Session,
+    *,
+    limit: int = _PURGE_REVISION_MANUAL_LIMIT,
+) -> int:
+    """
+    Borra de la cola (pendiente / en_revision) reportes cuyo banco es
+    REVISION_MANUAL: OCR no leyó el emisor; no requieren revisión humana.
+    No toca ``pagos`` de cartera.
+    """
+    rows = list(
+        db.execute(
+            select(PagoReportado)
+            .options(defer(PagoReportado.recibo_pdf))
+            .where(
+                PagoReportado.estado.in_(("pendiente", "en_revision")),
+                condicion_banco_revision_manual(),
+            )
+            .order_by(PagoReportado.id.asc())
+            .limit(max(1, int(limit)))
+        )
+        .scalars()
+        .all()
+    )
+    if not isinstance(rows, list) or not rows:
+        return 0
+    ids: List[int] = []
+    estados_previos: Dict[int, str] = {}
+    for pr in rows:
+        if not es_marcador_banco_revision_manual(
+            getattr(pr, "institucion_financiera", None)
+        ):
+            continue
+        pid = int(pr.id)
+        ids.append(pid)
+        estados_previos[pid] = (pr.estado or "").strip()
+        db.delete(pr)
+    if not ids:
+        return 0
+    db.commit()
+    logger.info(
+        "[COBROS] purga banco REVISION_MANUAL n=%s ids=%s (sin revisión)",
+        len(ids),
+        ids[:40],
+    )
+    try:
+        from app.api.v1.endpoints.cobros.listado_kpis_cache import (
+            _drop_pagos_from_listado_kpis_cache,
+            _invalidate_cobros_listado_kpis_cache,
+        )
+
+        _drop_pagos_from_listado_kpis_cache(ids, estados_previos=estados_previos)
+        _invalidate_cobros_listado_kpis_cache()
+    except Exception as e:
+        logger.warning("[COBROS] cache tras purga REVISION_MANUAL: %s", e)
+    return len(ids)
+
+
+def purgar_reportados_banco_revision_manual_hasta_vaciar(
+    db: Session,
+    *,
+    limit: int = _PURGE_REVISION_MANUAL_LIMIT,
+    max_batches: int = _PURGE_REVISION_MANUAL_MAX_BATCHES,
+) -> int:
+    """Repite la purga por lotes hasta vaciar la cola o agotar `max_batches`."""
+    total = 0
+    for _ in range(max(1, int(max_batches))):
+        n = purgar_reportados_banco_revision_manual(db, limit=limit)
+        total += n
+        if n < max(1, int(limit)):
+            break
+    return total
 
 
 def eliminar_pagos_reportados_seleccionados(
