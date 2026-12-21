@@ -77,6 +77,7 @@ import {
   type InfopagosBorradorListItem,
 } from '../../services/cobrosService'
 import { RegistrarPagoForm } from './RegistrarPagoForm'
+import { MontoPagoRegistrado } from './MontoPagoRegistrado'
 import { ExcelUploaderPagosUI } from './ExcelUploaderPagosUI'
 import {
   Dialog,
@@ -523,6 +524,8 @@ export function PagosList() {
             ? p.fecha_pago
             : ((p.fecha_pago as Date)?.toISOString?.()?.slice(0, 10) ?? ''),
         'Monto pagado': p.monto_pagado,
+        Moneda: p.moneda_registro ?? '',
+        'Monto Bs.': p.monto_bs_original ?? '',
         'Nº documento': textoDocumentoPagoParaListado(
           p.numero_documento,
           p.codigo_documento
@@ -600,6 +603,8 @@ export function PagosList() {
             ? p.fecha_pago
             : ((p.fecha_pago as Date)?.toISOString?.()?.slice(0, 10) ?? ''),
         'Monto pagado': p.monto_pagado,
+        Moneda: p.moneda_registro ?? '',
+        'Monto Bs.': p.monto_bs_original ?? '',
         'Nº documento': textoDocumentoPagoParaListado(
           p.numero_documento,
           p.codigo_documento
@@ -2103,7 +2108,7 @@ export function PagosList() {
                                     : '-'}
                                 </TableCell>
                                 <TableCell>
-                                  ${Number(pago.monto_pagado).toFixed(2)}
+                                  <MontoPagoRegistrado pago={pago} />
                                 </TableCell>
                                 <TableCell>
                                   {formatDate(pago.fecha_pago)}

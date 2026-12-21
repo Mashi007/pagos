@@ -27,6 +27,7 @@ import {
   pagoEstaCerradoSoloConsulta,
 } from './pagosListUtils'
 import { textoDocumentoPagoParaListado } from '../../../utils/pagoExcelValidation'
+import { MontoPagoRegistrado } from '../MontoPagoRegistrado'
 import {
   usePagosRevisionTab,
   type UsePagosRevisionTabOptions,
@@ -359,7 +360,7 @@ export function PagosRevisionTab(props: PagosRevisionTabProps) {
                           {pago.prestamo_id ? `#${pago.prestamo_id}` : '-'}
                         </TableCell>
                         <TableCell>
-                          ${Number(pago.monto_pagado).toFixed(2)}
+                          <MontoPagoRegistrado pago={pago} />
                         </TableCell>
                         <TableCell>{formatDate(pago.fecha_pago)}</TableCell>
                         <TableCell>

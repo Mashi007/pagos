@@ -29,6 +29,7 @@ import {
 } from '../../components/ui/table'
 import { formatDate } from '../../utils'
 import type { Pago } from '../../services/pagoService'
+import { MontoPagoRegistrado } from '../../components/pagos/MontoPagoRegistrado'
 import { ConciliarCarteraPagosProgreso } from '../../components/pagos/ConciliarCarteraPagosProgreso'
 import {
   claveDocumentoPagoListaNormalizada,
@@ -506,12 +507,7 @@ export function PagosRegistradosRevisionSection(
                             {formatDate(pago.fecha_pago)}
                           </TableCell>
                           <TableCell className="text-right font-medium">
-                            $
-                            {typeof pago.monto_pagado === 'number'
-                              ? pago.monto_pagado.toFixed(2)
-                              : parseFloat(
-                                  String(pago.monto_pagado || 0)
-                                ).toFixed(2)}
+                            <MontoPagoRegistrado pago={pago} />
                           </TableCell>
                           <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                             {String(pago.estado ?? '—').trim() || '—'}
