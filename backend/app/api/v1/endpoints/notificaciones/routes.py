@@ -1343,6 +1343,7 @@ def _tarea_enviar_caso_manual(
             now = time.monotonic()
             procesados = int(p.get("procesados") or 0)
             total = int(p.get("total_en_lista") or 0)
+            en_curso = int(p.get("en_curso") or 0)
             hb = SessionLocal()
             try:
                 from app.services.notificaciones_envio_cancel import (
@@ -1353,11 +1354,14 @@ def _tarea_enviar_caso_manual(
                     hb, tipo_caso=tipo, token_seguimiento=token_seguimiento
                 ):
                     return
+                # El item en curso se publica aunque el throttle de 1.5s siga activo.
+                item_en_curso = en_curso > procesados
                 if (
                     now - last_hb[0] < 1.5
                     and total > 0
                     and procesados < total
                     and procesados > 0
+                    and not item_en_curso
                 ):
                     return
                 last_hb[0] = now
@@ -1390,6 +1394,7 @@ def _tarea_enviar_caso_manual(
                             "token_seguimiento": token_seguimiento,
                             "en_proceso": True,
                             "procesados": procesados,
+                            "en_curso": en_curso,
                             "total_en_lista": total,
                             "desde_checkpoint": int(p.get("desde_checkpoint") or 0),
                             "cupo_diario": int(p.get("cupo_diario") or 0) or None,
@@ -1932,22 +1937,28 @@ def get_estadisticas_por_tab(db: Session = Depends(get_db)):
     Incluye previas (dias_5, dias_3, dias_1, hoy), retrasadas (dias_*_retraso),
     prejudicial y credito pagado (liquidados). Datos desde envios_notificacion.
     """
+    vacio = {"enviados": 0, "rebotados": 0, "ultimo_envio": None}
     result = {
-        "dias_5": {"enviados": 0, "rebotados": 0},
-        "dias_3": {"enviados": 0, "rebotados": 0},
-        "dias_1": {"enviados": 0, "rebotados": 0},
-        "hoy": {"enviados": 0, "rebotados": 0},
-        "dias_1_retraso": {"enviados": 0, "rebotados": 0},
-        "dias_10_retraso": {"enviados": 0, "rebotados": 0},
-        "d_2_antes_vencimiento": {"enviados": 0, "rebotados": 0},
-        "prejudicial": {"enviados": 0, "rebotados": 0},
-        "cobranzas": {"enviados": 0, "rebotados": 0},
-        "cuotas_4_mas": {"enviados": 0, "rebotados": 0},
-        "masivos": {"enviados": 0, "rebotados": 0},
-        "liquidados": {"enviados": 0, "rebotados": 0},
-        "recibos": {"enviados": 0, "rebotados": 0},
+        "dias_5": dict(vacio),
+        "dias_3": dict(vacio),
+        "dias_1": dict(vacio),
+        "hoy": dict(vacio),
+        "dias_1_retraso": dict(vacio),
+        "dias_10_retraso": dict(vacio),
+        "d_2_antes_vencimiento": dict(vacio),
+        "prejudicial": dict(vacio),
+        "cobranzas": dict(vacio),
+        "cuotas_4_mas": dict(vacio),
+        "masivos": dict(vacio),
+        "liquidados": dict(vacio),
+        "recibos": dict(vacio),
+        "estado_cuenta": dict(vacio),
     }
     try:
+        from app.services.notificaciones_ultimo_envio_kpi import (
+            ultimo_envio_exitoso_kpi,
+        )
+
         for tipo in (
             "dias_5",
             "dias_3",
@@ -1962,6 +1973,7 @@ def get_estadisticas_por_tab(db: Session = Depends(get_db)):
             "masivos",
             "liquidados",
             "recibos",
+            "estado_cuenta",
         ):
             env = db.scalar(
                 select(func.count(EnvioNotificacion.id)).where(
@@ -1975,7 +1987,11 @@ def get_estadisticas_por_tab(db: Session = Depends(get_db)):
                     EnvioNotificacion.exito.is_(False),
                 )
             ) or 0
-            result[tipo] = {"enviados": int(env), "rebotados": int(reb)}
+            result[tipo] = {
+                "enviados": int(env),
+                "rebotados": int(reb),
+                "ultimo_envio": ultimo_envio_exitoso_kpi(db, tipo),
+            }
     except Exception as e:
         logger.warning("get_estadisticas_por_tab: %s", e)
     return result

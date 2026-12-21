@@ -39,7 +39,7 @@ import logging
 import threading
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, or_, select
@@ -612,6 +612,7 @@ def ejecutar_recibos_envio_slot(
     reenviar_si_ya_enviado: bool = False,
     permitir_envio_si_sin_filas_ventana: bool = False,
     max_cedulas: Optional[int] = None,
+    on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
     """
     Por cada cédula distinta con pagos en ventana (N pagos del mismo préstamo = 1 correo):
@@ -763,263 +764,302 @@ def ejecutar_recibos_envio_slot(
     omitidos_cedula_desalineada = 0
     detalles: List[Dict[str, Any]] = []
     recibos_pdf_sin_base_url_logged = False
+    procesados_cedulas = 0
+    total_cedulas = len(cedulas)
 
-    for cedula_norm in cedulas:
-        if (
-            not solo_simular
-            and _ya_enviado_recibo(db, cedula_norm, fecha_dia)
-            and not reenviar_si_ya_enviado
-        ):
-            omitidos_ya_enviado += 1
-            detalles.append({"cedula": cedula_norm, "motivo": "ya_enviado"})
-            continue
+    def _omitidos_progreso() -> int:
+        return (
+            omitidos_sin_email
+            + omitidos_ya_enviado
+            + omitidos_desistimiento
+            + omitidos_sin_datos
+            + omitidos_error_estado_cuenta
+            + omitidos_cedula_desalineada
+        )
 
+    def _emit_progreso(*, en_curso: int = 0) -> None:
+        if not on_progress:
+            return
         try:
-            datos = obtener_datos_estado_cuenta_cliente(
-                db,
-                cedula_norm,
-                excluir_prestamos_liquidados_y_desistimiento=True,
-            )
-        except Exception as e:
-            logger.exception(
-                "recibos: error cargando datos estado de cuenta (obtener_datos_estado_cuenta_cliente) cedula_norm=%s",
-                cedula_norm,
-            )
-            omitidos_error_estado_cuenta += 1
-            detalles.append(
+            on_progress(
                 {
-                    "cedula": cedula_norm,
-                    "motivo": "error_carga_datos_ec",
-                    "error": str(e)[:500],
+                    "procesados": int(procesados_cedulas),
+                    "total": int(total_cedulas),
+                    "enviados": int(enviados),
+                    "fallidos": int(fallidos),
+                    "sin_email": int(omitidos_sin_email),
+                    "omitidos": int(_omitidos_progreso()),
+                    "en_curso": int(en_curso or 0),
+                    "solo_simular": bool(solo_simular),
+                    "fecha_dia": fecha_dia.isoformat(),
                 }
             )
-            continue
+        except Exception:
+            logger.debug("recibos: on_progress fallo", exc_info=True)
 
-        if not datos:
-            omitidos_sin_datos += 1
-            detalles.append({"cedula": cedula_norm, "motivo": "sin_datos_estado_cuenta"})
-            continue
+    _emit_progreso()
 
-        emails = datos.get("emails")
-        if not isinstance(emails, list) or not emails:
-            omitidos_sin_email += 1
-            detalles.append({"cedula": cedula_norm, "motivo": "sin_email"})
-            continue
-
-        email0 = (emails[0] or "").strip() if emails else ""
-        bloq_cli, motivo_cli = cliente_bloqueado_para_notificacion(
-            db, cedula=cedula_norm, email=email0
-        )
-        if bloq_cli:
-            omitidos_desistimiento += 1
-            detalles.append(
-                {
-                    "cedula": cedula_norm,
-                    "motivo": (motivo_cli or "LIQUIDADO_O_DESISTIMIENTO").lower(),
-                }
-            )
-            continue
-
-        cedula_raw_ventana = next(
-            (
-                (p.get("cedula") or "").strip()
-                for p in pagos
-                if (p.get("cedula_normalizada") or "").strip() == cedula_norm
-            ),
-            "",
-        )
-        cedula_display = (datos.get("cedula_display") or "").strip()
-        cedula_para_comparar = cedula_display or cedula_raw_ventana
-        if texto_cedula_comparable_bd(cedula_para_comparar) != cedula_norm:
-            logger.warning(
-                "recibos: cédula EC vs ventana difiere; se envía con cedula_norm=%s "
-                "cedula_cliente=%s cedula_pago_ventana=%s",
-                cedula_norm,
-                cedula_display or "(vacío)",
-                cedula_raw_ventana or "(vacío)",
-            )
-
-        cedula_pdf = cedula_display or cedula_raw_ventana or cedula_norm
-        nombre = (datos.get("nombre") or "").strip()
-        fecha_corte = datos.get("fecha_corte") or fecha_dia
-        if isinstance(fecha_corte, datetime):
-            fecha_corte_d = fecha_corte.date()
-        else:
-            fecha_corte_d = fecha_corte if isinstance(fecha_corte, date) else fecha_dia
-
-        asunto = f"Estado de cuenta - {fecha_corte_d.isoformat()} (Recibos)"
-        html_body = _cuerpo_html_recibos_confirmacion(db)
-        body_plain = (
-            "Confirmación de pago – RapiCredit. Adjunto: estado de cuenta actualizado (PDF). "
-            f"Cédula: {cedula_pdf}. Fecha de corte: {fecha_corte_d.isoformat()}."
-        )
-
-        base_pdf, tok_pdf = base_url_y_token_recibo_para_pdf_estado_cuenta(cedula_norm)
-        if not base_pdf and not recibos_pdf_sin_base_url_logged:
-            logger.info(
-                "recibos: sin URL pública de API resolvible (BACKEND_PUBLIC_URL, o mismo host desde "
-                "FRONTEND_PUBLIC_URL / GOOGLE_REDIRECT_URI): el PDF adjunto no incluirá enlaces «Ver recibo»."
-            )
-            recibos_pdf_sin_base_url_logged = True
-
+    for indice, cedula_norm in enumerate(cedulas, start=1):
+        _emit_progreso(en_curso=indice)
         try:
-            recibos = obtener_recibos_cliente_estado_cuenta(db, cedula_norm)
-            pdf_bytes = generar_pdf_estado_cuenta(
-                cedula=cedula_pdf,
-                nombre=nombre,
-                prestamos=datos.get("prestamos_list") or [],
-                fecha_corte=fecha_corte_d,
-                amortizaciones_por_prestamo=datos.get("amortizaciones_por_prestamo") or [],
-                pagos_realizados=datos.get("pagos_realizados") or [],
-                recibos=recibos,
-                recibo_token=tok_pdf,
-                base_url=base_pdf,
-            )
-        except Exception as e:
-            logger.exception(
-                "recibos: error generando PDF estado de cuenta cedula_norm=%s",
-                cedula_norm,
-            )
-            omitidos_error_estado_cuenta += 1
-            detalles.append(
-                {
-                    "cedula": cedula_norm,
-                    "motivo": "error_generacion_pdf_ec",
-                    "error": str(e)[:500],
-                }
-            )
-            continue
+            if (
+                not solo_simular
+                and _ya_enviado_recibo(db, cedula_norm, fecha_dia)
+                and not reenviar_si_ya_enviado
+            ):
+                omitidos_ya_enviado += 1
+                detalles.append({"cedula": cedula_norm, "motivo": "ya_enviado"})
+                continue
 
-        if not pdf_bytes or len(pdf_bytes) < 8 or not pdf_bytes.startswith(b"%PDF"):
-            logger.error(
-                "recibos: PDF invalido o vacio cedula_norm=%s len=%s",
-                cedula_norm,
-                len(pdf_bytes or b""),
-            )
-            omitidos_error_estado_cuenta += 1
-            detalles.append({"cedula": cedula_norm, "motivo": "pdf_invalido_ec"})
-            continue
-
-        fname_seguro = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in cedula_pdf)[:80]
-        fname = f"estado_cuenta_{fname_seguro.replace('-', '_')}.pdf"
-        to_list = [e.strip() for e in emails if e and isinstance(e, str) and "@" in e.strip()]
-
-        resumen_ced = _resumen_pagos_de_cedula(pagos, cedula_norm)
-        if solo_simular:
-            mp_prueba, emails_muestra = get_modo_pruebas_email(servicio="recibos")
-            n_pagos_ced = int(resumen_ced["pagos_en_ventana"])
-            if mp_prueba and emails_muestra:
-                smtp_meta_sim: Dict[str, Any] = {}
-                ok_sim, err_sim = send_email(
-                    to_list,
-                    asunto,
-                    body_plain,
-                    body_html=html_body,
-                    attachments=[(fname, pdf_bytes)],
-                    servicio="recibos",
-                    tipo_tab="recibos",
-                    respetar_destinos_manuales=False,
-                    smtp_session_metadata=smtp_meta_sim,
+            try:
+                datos = obtener_datos_estado_cuenta_cliente(
+                    db,
+                    cedula_norm,
+                    excluir_prestamos_liquidados_y_desistimiento=True,
                 )
+            except Exception as e:
+                logger.exception(
+                    "recibos: error cargando datos estado de cuenta (obtener_datos_estado_cuenta_cliente) cedula_norm=%s",
+                    cedula_norm,
+                )
+                omitidos_error_estado_cuenta += 1
                 detalles.append(
                     {
                         "cedula": cedula_norm,
-                        "motivo": "simulacion_muestra_smtp_ok" if ok_sim else "simulacion_muestra_smtp_fallo",
-                        "error": None if ok_sim else (err_sim or "")[:500],
-                        "pdf_bytes": len(pdf_bytes),
-                        "emails_cliente": emails,
-                        "emails_muestra_modo_pruebas": emails_muestra,
-                        "pagos_en_ventana": n_pagos_ced,
+                        "motivo": "error_carga_datos_ec",
+                        "error": str(e)[:500],
+                    }
+                )
+                continue
+
+            if not datos:
+                omitidos_sin_datos += 1
+                detalles.append({"cedula": cedula_norm, "motivo": "sin_datos_estado_cuenta"})
+                continue
+
+            emails = datos.get("emails")
+            if not isinstance(emails, list) or not emails:
+                omitidos_sin_email += 1
+                detalles.append({"cedula": cedula_norm, "motivo": "sin_email"})
+                continue
+
+            email0 = (emails[0] or "").strip() if emails else ""
+            bloq_cli, motivo_cli = cliente_bloqueado_para_notificacion(
+                db, cedula=cedula_norm, email=email0
+            )
+            if bloq_cli:
+                omitidos_desistimiento += 1
+                detalles.append(
+                    {
+                        "cedula": cedula_norm,
+                        "motivo": (motivo_cli or "LIQUIDADO_O_DESISTIMIENTO").lower(),
+                    }
+                )
+                continue
+
+            cedula_raw_ventana = next(
+                (
+                    (p.get("cedula") or "").strip()
+                    for p in pagos
+                    if (p.get("cedula_normalizada") or "").strip() == cedula_norm
+                ),
+                "",
+            )
+            cedula_display = (datos.get("cedula_display") or "").strip()
+            cedula_para_comparar = cedula_display or cedula_raw_ventana
+            if texto_cedula_comparable_bd(cedula_para_comparar) != cedula_norm:
+                logger.warning(
+                    "recibos: cédula EC vs ventana difiere; se envía con cedula_norm=%s "
+                    "cedula_cliente=%s cedula_pago_ventana=%s",
+                    cedula_norm,
+                    cedula_display or "(vacío)",
+                    cedula_raw_ventana or "(vacío)",
+                )
+
+            cedula_pdf = cedula_display or cedula_raw_ventana or cedula_norm
+            nombre = (datos.get("nombre") or "").strip()
+            fecha_corte = datos.get("fecha_corte") or fecha_dia
+            if isinstance(fecha_corte, datetime):
+                fecha_corte_d = fecha_corte.date()
+            else:
+                fecha_corte_d = fecha_corte if isinstance(fecha_corte, date) else fecha_dia
+
+            asunto = f"Estado de cuenta - {fecha_corte_d.isoformat()} (Recibos)"
+            html_body = _cuerpo_html_recibos_confirmacion(db)
+            body_plain = (
+                "Confirmación de pago – RapiCredit. Adjunto: estado de cuenta actualizado (PDF). "
+                f"Cédula: {cedula_pdf}. Fecha de corte: {fecha_corte_d.isoformat()}."
+            )
+
+            base_pdf, tok_pdf = base_url_y_token_recibo_para_pdf_estado_cuenta(cedula_norm)
+            if not base_pdf and not recibos_pdf_sin_base_url_logged:
+                logger.info(
+                    "recibos: sin URL pública de API resolvible (BACKEND_PUBLIC_URL, o mismo host desde "
+                    "FRONTEND_PUBLIC_URL / GOOGLE_REDIRECT_URI): el PDF adjunto no incluirá enlaces «Ver recibo»."
+                )
+                recibos_pdf_sin_base_url_logged = True
+
+            try:
+                recibos = obtener_recibos_cliente_estado_cuenta(db, cedula_norm)
+                pdf_bytes = generar_pdf_estado_cuenta(
+                    cedula=cedula_pdf,
+                    nombre=nombre,
+                    prestamos=datos.get("prestamos_list") or [],
+                    fecha_corte=fecha_corte_d,
+                    amortizaciones_por_prestamo=datos.get("amortizaciones_por_prestamo") or [],
+                    pagos_realizados=datos.get("pagos_realizados") or [],
+                    recibos=recibos,
+                    recibo_token=tok_pdf,
+                    base_url=base_pdf,
+                )
+            except Exception as e:
+                logger.exception(
+                    "recibos: error generando PDF estado de cuenta cedula_norm=%s",
+                    cedula_norm,
+                )
+                omitidos_error_estado_cuenta += 1
+                detalles.append(
+                    {
+                        "cedula": cedula_norm,
+                        "motivo": "error_generacion_pdf_ec",
+                        "error": str(e)[:500],
+                    }
+                )
+                continue
+
+            if not pdf_bytes or len(pdf_bytes) < 8 or not pdf_bytes.startswith(b"%PDF"):
+                logger.error(
+                    "recibos: PDF invalido o vacio cedula_norm=%s len=%s",
+                    cedula_norm,
+                    len(pdf_bytes or b""),
+                )
+                omitidos_error_estado_cuenta += 1
+                detalles.append({"cedula": cedula_norm, "motivo": "pdf_invalido_ec"})
+                continue
+
+            fname_seguro = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in cedula_pdf)[:80]
+            fname = f"estado_cuenta_{fname_seguro.replace('-', '_')}.pdf"
+            to_list = [e.strip() for e in emails if e and isinstance(e, str) and "@" in e.strip()]
+
+            resumen_ced = _resumen_pagos_de_cedula(pagos, cedula_norm)
+            if solo_simular:
+                mp_prueba, emails_muestra = get_modo_pruebas_email(servicio="recibos")
+                n_pagos_ced = int(resumen_ced["pagos_en_ventana"])
+                if mp_prueba and emails_muestra:
+                    smtp_meta_sim: Dict[str, Any] = {}
+                    ok_sim, err_sim = send_email(
+                        to_list,
+                        asunto,
+                        body_plain,
+                        body_html=html_body,
+                        attachments=[(fname, pdf_bytes)],
+                        servicio="recibos",
+                        tipo_tab="recibos",
+                        respetar_destinos_manuales=False,
+                        smtp_session_metadata=smtp_meta_sim,
+                    )
+                    detalles.append(
+                        {
+                            "cedula": cedula_norm,
+                            "motivo": "simulacion_muestra_smtp_ok" if ok_sim else "simulacion_muestra_smtp_fallo",
+                            "error": None if ok_sim else (err_sim or "")[:500],
+                            "pdf_bytes": len(pdf_bytes),
+                            "emails_cliente": emails,
+                            "emails_muestra_modo_pruebas": emails_muestra,
+                            "pagos_en_ventana": n_pagos_ced,
+                            "pagos_ids": resumen_ced["pagos_ids"],
+                            "prestamo_ids": resumen_ced["prestamo_ids"],
+                        }
+                    )
+                else:
+                    detalles.append(
+                        {
+                            "cedula": cedula_norm,
+                            "motivo": "simulacion_ok",
+                            "emails": emails,
+                            "pdf_bytes": len(pdf_bytes),
+                            "pagos_en_ventana": n_pagos_ced,
+                            "pagos_ids": resumen_ced["pagos_ids"],
+                            "prestamo_ids": resumen_ced["prestamo_ids"],
+                            "nota": "Active modo pruebas Recibos y correos de prueba en Configuración > Email para enviar muestra SMTP con el mismo PDF y HTML.",
+                        }
+                    )
+                continue
+
+            smtp_meta: Dict[str, Any] = {}
+            ok, err = send_email(
+                to_list,
+                asunto,
+                body_plain,
+                body_html=html_body,
+                attachments=[(fname, pdf_bytes)],
+                servicio="recibos",
+                tipo_tab="recibos",
+                respetar_destinos_manuales=False,
+                smtp_session_metadata=smtp_meta,
+            )
+            email_log = ", ".join(to_list)[:255] if to_list else ""
+            pid_log: Optional[int] = None
+            if len(resumen_ced["prestamo_ids"]) == 1:
+                pid_log = int(resumen_ced["prestamo_ids"][0])
+            else:
+                pl = datos.get("prestamos_list") or []
+                if pl and isinstance(pl[0], dict):
+                    try:
+                        raw_id = pl[0].get("id")
+                        pid_log = int(raw_id) if raw_id is not None else None
+                    except (TypeError, ValueError):
+                        pid_log = None
+            db.add(
+                EnvioNotificacion(
+                    tipo_tab="recibos",
+                    asunto=(asunto or "")[:500],
+                    email=email_log,
+                    nombre=(nombre or "")[:255],
+                    cedula=(cedula_display or cedula_norm)[:50],
+                    exito=bool(ok),
+                    error_mensaje=None if ok else (err or "")[:5000],
+                    prestamo_id=pid_log,
+                    correlativo=None,
+                    mensaje_texto=(body_plain or "")[:8000] if body_plain else None,
+                    metadata_tecnica=smtp_meta if smtp_meta else None,
+                )
+            )
+            if ok:
+                enviados += 1
+                if not _ya_enviado_recibo(db, cedula_norm, fecha_dia):
+                    db.add(
+                        RecibosEmailEnvio(
+                            cedula_normalizada=cedula_norm,
+                            fecha_dia=fecha_dia,
+                            slot=RECIBOS_VENTANA_SLOT,
+                        )
+                    )
+                detalles.append(
+                    {
+                        "cedula": cedula_norm,
+                        "motivo": "enviado",
+                        "emails": emails,
+                        "pagos_en_ventana": resumen_ced["pagos_en_ventana"],
                         "pagos_ids": resumen_ced["pagos_ids"],
                         "prestamo_ids": resumen_ced["prestamo_ids"],
                     }
                 )
             else:
+                fallidos += 1
                 detalles.append(
                     {
                         "cedula": cedula_norm,
-                        "motivo": "simulacion_ok",
-                        "emails": emails,
-                        "pdf_bytes": len(pdf_bytes),
-                        "pagos_en_ventana": n_pagos_ced,
+                        "motivo": "fallo_smtp",
+                        "error": (err or "")[:500],
+                        "pagos_en_ventana": resumen_ced["pagos_en_ventana"],
                         "pagos_ids": resumen_ced["pagos_ids"],
                         "prestamo_ids": resumen_ced["prestamo_ids"],
-                        "nota": "Active modo pruebas Recibos y correos de prueba en Configuración > Email para enviar muestra SMTP con el mismo PDF y HTML.",
                     }
                 )
-            continue
-
-        smtp_meta: Dict[str, Any] = {}
-        ok, err = send_email(
-            to_list,
-            asunto,
-            body_plain,
-            body_html=html_body,
-            attachments=[(fname, pdf_bytes)],
-            servicio="recibos",
-            tipo_tab="recibos",
-            respetar_destinos_manuales=False,
-            smtp_session_metadata=smtp_meta,
-        )
-        email_log = ", ".join(to_list)[:255] if to_list else ""
-        pid_log: Optional[int] = None
-        if len(resumen_ced["prestamo_ids"]) == 1:
-            pid_log = int(resumen_ced["prestamo_ids"][0])
-        else:
-            pl = datos.get("prestamos_list") or []
-            if pl and isinstance(pl[0], dict):
-                try:
-                    raw_id = pl[0].get("id")
-                    pid_log = int(raw_id) if raw_id is not None else None
-                except (TypeError, ValueError):
-                    pid_log = None
-        db.add(
-            EnvioNotificacion(
-                tipo_tab="recibos",
-                asunto=(asunto or "")[:500],
-                email=email_log,
-                nombre=(nombre or "")[:255],
-                cedula=(cedula_display or cedula_norm)[:50],
-                exito=bool(ok),
-                error_mensaje=None if ok else (err or "")[:5000],
-                prestamo_id=pid_log,
-                correlativo=None,
-                mensaje_texto=(body_plain or "")[:8000] if body_plain else None,
-                metadata_tecnica=smtp_meta if smtp_meta else None,
-            )
-        )
-        if ok:
-            enviados += 1
-            if not _ya_enviado_recibo(db, cedula_norm, fecha_dia):
-                db.add(
-                    RecibosEmailEnvio(
-                        cedula_normalizada=cedula_norm,
-                        fecha_dia=fecha_dia,
-                        slot=RECIBOS_VENTANA_SLOT,
-                    )
-                )
-            detalles.append(
-                {
-                    "cedula": cedula_norm,
-                    "motivo": "enviado",
-                    "emails": emails,
-                    "pagos_en_ventana": resumen_ced["pagos_en_ventana"],
-                    "pagos_ids": resumen_ced["pagos_ids"],
-                    "prestamo_ids": resumen_ced["prestamo_ids"],
-                }
-            )
-        else:
-            fallidos += 1
-            detalles.append(
-                {
-                    "cedula": cedula_norm,
-                    "motivo": "fallo_smtp",
-                    "error": (err or "")[:500],
-                    "pagos_en_ventana": resumen_ced["pagos_en_ventana"],
-                    "pagos_ids": resumen_ced["pagos_ids"],
-                    "prestamo_ids": resumen_ced["prestamo_ids"],
-                }
-            )
+        finally:
+            procesados_cedulas += 1
+            _emit_progreso()
 
     if not solo_simular and (enviados or fallidos):
         try:

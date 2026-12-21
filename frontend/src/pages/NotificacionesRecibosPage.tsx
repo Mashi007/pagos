@@ -49,6 +49,7 @@ import {
 } from '../services/notificacionService'
 import { apiClient } from '../services/api'
 import { pathApiComprobanteImagenDesdeHref } from '../utils/comprobanteImagenAuth'
+import { textoUltimoEnvioKpi } from '../utils/ultimoEnvioKpi'
 import { prestamoService } from '../services/prestamoService'
 import { NOTIFICACIONES_RECIBOS_LISTADO_QUERY_KEY_PREFIX } from '../constants/queryKeys'
 import { toast } from 'sonner'
@@ -273,6 +274,47 @@ function progressRecibosDesdeEjecutar(
     tipo_caso: 'RECIBOS',
     estado,
     variante: 'recibos',
+    en_curso: 0,
+  }
+}
+
+function nuevoTokenSeguimientoRecibos(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `recibos-${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+function progressRecibosDesdeSondeo(
+  p: {
+    procesados?: number
+    total?: number
+    enviados?: number
+    fallidos?: number
+    sin_email?: number
+    omitidos?: number
+    en_curso?: number
+    estado?: string
+  },
+  totalEstimado: number
+): EnvioProgressState {
+  const total = Math.max(Number(p.total ?? 0), totalEstimado, 0)
+  const procesados = Math.max(0, Number(p.procesados ?? 0))
+  const estadoRaw = String(p.estado || '')
+    .trim()
+    .toLowerCase()
+  return {
+    procesados,
+    total,
+    enviados: Math.max(0, Number(p.enviados ?? 0)),
+    fallidos: Math.max(0, Number(p.fallidos ?? 0)),
+    sin_email: Math.max(0, Number(p.sin_email ?? 0)),
+    omitidos: Math.max(0, Number(p.omitidos ?? 0)),
+    hasta: total,
+    tipo_caso: 'RECIBOS',
+    estado: estadoRaw === 'finalizado' ? 'finalizado' : 'enviando',
+    variante: 'recibos',
+    en_curso: Math.max(0, Number(p.en_curso ?? 0)),
   }
 }
 
@@ -844,6 +886,53 @@ export default function NotificacionesRecibosPage() {
     useState<EnvioProgressState | null>(null)
   const [envioLotePasadoEnCurso, setEnvioLotePasadoEnCurso] = useState(false)
   const [simulacionEnCurso, setSimulacionEnCurso] = useState(false)
+  const progresoRecibosPollRef = useRef<number | null>(null)
+  const progresoRecibosSondeoActivoRef = useRef(false)
+
+  const detenerSondeoProgresoRecibos = () => {
+    progresoRecibosSondeoActivoRef.current = false
+    if (progresoRecibosPollRef.current != null) {
+      window.clearInterval(progresoRecibosPollRef.current)
+      progresoRecibosPollRef.current = null
+    }
+  }
+
+  const iniciarSondeoProgresoRecibos = (
+    token: string,
+    totalEstimado: number
+  ) => {
+    detenerSondeoProgresoRecibos()
+    progresoRecibosSondeoActivoRef.current = true
+    let enVuelo = false
+    const consultar = async () => {
+      if (enVuelo || !progresoRecibosSondeoActivoRef.current) return
+      enVuelo = true
+      try {
+        const p = await notificacionService.obtenerProgresoRecibosEnvio()
+        if (!progresoRecibosSondeoActivoRef.current) return
+        if (String(p?.token || '') !== token) return
+        const estado = String(p?.estado || '')
+          .trim()
+          .toLowerCase()
+        if (estado !== 'enviando' && estado !== 'finalizado') return
+        setEnvioProgress(progressRecibosDesdeSondeo(p, totalEstimado))
+      } catch {
+        /* El POST sigue; el siguiente sondeo reintenta. */
+      } finally {
+        enVuelo = false
+      }
+    }
+    void consultar()
+    progresoRecibosPollRef.current = window.setInterval(() => {
+      void consultar()
+    }, 800)
+  }
+
+  useEffect(() => {
+    return () => {
+      detenerSondeoProgresoRecibos()
+    }
+  }, [])
 
   const listadoKey = useMemo(
     () => [
@@ -881,6 +970,7 @@ export default function NotificacionesRecibosPage() {
   const list: ReciboConciliacionFila[] = data?.pagos ?? []
   const kpiEnviados = data?.kpis?.correos_enviados ?? 0
   const kpiRebotados = data?.kpis?.correos_rebotados ?? 0
+  const kpiUltimoEnvio = textoUltimoEnvioKpi(data?.kpis?.ultimo_envio)
   const kpiRegDia = data?.kpis?.cedulas_registradas_envio_dia ?? 0
   const kpiCedVentana = data?.kpis?.cedulas_en_ventana_total ?? 0
   const kpiPagosVentana = data?.kpis?.pagos_en_ventana_total ?? 0
@@ -1194,6 +1284,7 @@ export default function NotificacionesRecibosPage() {
     }
     setEnvioManualEnCurso(true)
     const totalEstimado = destinosPendientesRecibos(data)
+    const tokenSeguimiento = nuevoTokenSeguimientoRecibos()
     setEnvioProgress({
       procesados: 0,
       total: totalEstimado,
@@ -1205,12 +1296,15 @@ export default function NotificacionesRecibosPage() {
       tipo_caso: 'RECIBOS',
       estado: 'enviando',
       variante: 'recibos',
+      en_curso: 0,
     })
+    iniciarSondeoProgresoRecibos(tokenSeguimiento, totalEstimado)
     try {
       const out = await notificacionService.ejecutarRecibosEnvio({
         fecha_caracas: fechaCaracasTrim || undefined,
         solo_simular: false,
         forzar_envio_fecha_pasada: false,
+        token_seguimiento: tokenSeguimiento,
       })
       if (respuestaRecibosTieneErrorNegocio(out)) {
         toast.error(mensajeRecibosRespuestaError(String(out.error)))
@@ -1229,6 +1323,7 @@ export default function NotificacionesRecibosPage() {
     } catch (e) {
       toast.error(getErrorMessage(e))
     } finally {
+      detenerSondeoProgresoRecibos()
       setEnvioManualEnCurso(false)
       window.setTimeout(() => setEnvioProgress(null), 4000)
     }
@@ -1258,6 +1353,7 @@ export default function NotificacionesRecibosPage() {
     if (!ok) return
     setEnvioLotePasadoEnCurso(true)
     const totalEstimadoLp = destinosPendientesRecibos(data)
+    const tokenSeguimientoLp = nuevoTokenSeguimientoRecibos()
     setEnvioProgress({
       procesados: 0,
       total: totalEstimadoLp,
@@ -1269,12 +1365,15 @@ export default function NotificacionesRecibosPage() {
       tipo_caso: 'RECIBOS',
       estado: 'enviando',
       variante: 'recibos',
+      en_curso: 0,
     })
+    iniciarSondeoProgresoRecibos(tokenSeguimientoLp, totalEstimadoLp)
     try {
       const out = await notificacionService.ejecutarRecibosEnvio({
         fecha_caracas: fechaCaracasTrim,
         solo_simular: false,
         forzar_envio_fecha_pasada: true,
+        token_seguimiento: tokenSeguimientoLp,
       })
       if (respuestaRecibosTieneErrorNegocio(out)) {
         toast.error(mensajeRecibosRespuestaError(String(out.error)))
@@ -1295,6 +1394,7 @@ export default function NotificacionesRecibosPage() {
     } catch (e) {
       toast.error(getErrorMessage(e))
     } finally {
+      detenerSondeoProgresoRecibos()
       setEnvioLotePasadoEnCurso(false)
       window.setTimeout(() => setEnvioProgress(null), 4000)
     }
@@ -1303,6 +1403,7 @@ export default function NotificacionesRecibosPage() {
   const simularEnvio = async () => {
     setSimulacionEnCurso(true)
     const totalEstimadoSim = destinosPendientesRecibos(data)
+    const tokenSeguimientoSim = nuevoTokenSeguimientoRecibos()
     setEnvioProgress({
       procesados: 0,
       total: totalEstimadoSim,
@@ -1314,12 +1415,15 @@ export default function NotificacionesRecibosPage() {
       tipo_caso: 'RECIBOS',
       estado: 'enviando',
       variante: 'recibos',
+      en_curso: 0,
     })
+    iniciarSondeoProgresoRecibos(tokenSeguimientoSim, totalEstimadoSim)
     try {
       const out = await notificacionService.ejecutarRecibosEnvio({
         fecha_caracas: fechaCaracasTrim || undefined,
         solo_simular: true,
         forzar_envio_fecha_pasada: false,
+        token_seguimiento: tokenSeguimientoSim,
       })
       if (respuestaRecibosTieneErrorNegocio(out)) {
         toast.error(mensajeRecibosRespuestaError(String(out.error)))
@@ -1340,6 +1444,7 @@ export default function NotificacionesRecibosPage() {
     } catch (e) {
       toast.error(getErrorMessage(e))
     } finally {
+      detenerSondeoProgresoRecibos()
       setSimulacionEnCurso(false)
       window.setTimeout(() => setEnvioProgress(null), 4000)
     }
@@ -1729,6 +1834,13 @@ export default function NotificacionesRecibosPage() {
                 </span>{' '}
                 fallidos en{' '}
                 <code className="text-[10px]">envios_notificacion</code>.
+              </p>
+              <p className="mb-2 text-center text-xs text-muted-foreground">
+                Último envío Recibos:{' '}
+                <span className="font-semibold tabular-nums text-foreground">
+                  {kpiUltimoEnvio.cantidad}
+                </span>{' '}
+                correo(s) · {kpiUltimoEnvio.cuando}
               </p>
 
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

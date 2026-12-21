@@ -94,7 +94,7 @@ export function tipoParaKpiYRebotados(tab: TabId): EstadisticaTabKey | null {
       return 'dias_10_retraso'
 
     case 'estado_cuenta':
-      return null
+      return 'estado_cuenta'
 
     default:
       return null
