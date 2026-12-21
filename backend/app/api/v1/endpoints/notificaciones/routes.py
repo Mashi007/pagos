@@ -1480,6 +1480,14 @@ def _tarea_enviar_caso_manual(
             estado_fin = "pausado_limite_gmail"
         else:
             estado_fin = "finalizado"
+        try:
+            from app.services.notificaciones_ultimo_envio_por_caso import (
+                registrar_desde_resultado_envio,
+            )
+
+            registrar_desde_resultado_envio(db, tipo, res if isinstance(res, dict) else {})
+        except Exception:
+            logger.exception("[notif] no se pudo guardar KPI del caso %s", tipo)
         persist_ultimo_envio_batch(
             db,
             resultado=para_persist,
@@ -1958,6 +1966,9 @@ def get_estadisticas_por_tab(db: Session = Depends(get_db)):
         from app.services.notificaciones_ultimo_envio_kpi import (
             ultimo_envio_exitoso_kpi,
         )
+        from app.services.notificaciones_ultimo_envio_por_caso import (
+            ultimo_envio_guardado_de_tab,
+        )
 
         for tipo in (
             "dias_5",
@@ -1987,10 +1998,20 @@ def get_estadisticas_por_tab(db: Session = Depends(get_db)):
                     EnvioNotificacion.exito.is_(False),
                 )
             ) or 0
+            guardado = ultimo_envio_guardado_de_tab(db, tipo)
+            if guardado is None:
+                cluster = ultimo_envio_exitoso_kpi(db, tipo)
+                if cluster is not None:
+                    cluster = {
+                        **cluster,
+                        "planificados": None,
+                        "enviados": int(cluster.get("cantidad") or 0),
+                    }
+                guardado = cluster
             result[tipo] = {
                 "enviados": int(env),
                 "rebotados": int(reb),
-                "ultimo_envio": ultimo_envio_exitoso_kpi(db, tipo),
+                "ultimo_envio": guardado,
             }
     except Exception as e:
         logger.warning("get_estadisticas_por_tab: %s", e)

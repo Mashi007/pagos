@@ -836,6 +836,11 @@ def ejecutar_estado_cuenta_cron(db: Session, *, origen: str = "cron") -> dict:
         res.get("fallidos"),
         res.get("pausado_cupo_diario"),
     )
+    from app.services.notificaciones_ultimo_envio_por_caso import (
+        persistir_kpi_resultado_envio,
+    )
+
+    persistir_kpi_resultado_envio(db, "ESTADO_CUENTA", res if isinstance(res, dict) else {})
     return {**res, "origen": origen, "omitido": False}
 
 

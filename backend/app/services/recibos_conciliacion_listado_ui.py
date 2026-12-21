@@ -172,7 +172,21 @@ def _kpis_recibos_listado(
             ultimo_envio_exitoso_kpi,
         )
 
-        base["ultimo_envio"] = ultimo_envio_exitoso_kpi(db, "recibos")
+        from app.services.notificaciones_ultimo_envio_por_caso import (
+            ultimo_envio_guardado_de_tab,
+        )
+
+        guardado = ultimo_envio_guardado_de_tab(db, "recibos")
+        if guardado is None:
+            cluster = ultimo_envio_exitoso_kpi(db, "recibos")
+            if cluster is not None:
+                cluster = {
+                    **cluster,
+                    "planificados": None,
+                    "enviados": int(cluster.get("cantidad") or 0),
+                }
+            guardado = cluster
+        base["ultimo_envio"] = guardado
 
         reg = (
             db.scalar(

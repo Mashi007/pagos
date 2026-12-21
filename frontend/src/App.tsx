@@ -614,7 +614,7 @@ function App() {
                 path="notificaciones/a-2-cuotas"
                 element={
                   <SimpleProtectedRoute requireAdmin={true}>
-                    <Notificaciones modulo="a2cuotas" />
+                    <Notificaciones key="a2cuotas" modulo="a2cuotas" />
                   </SimpleProtectedRoute>
                 }
               />
@@ -643,7 +643,7 @@ function App() {
                 path="notificaciones/d-1-dia"
                 element={
                   <SimpleProtectedRoute requireAdmin={true}>
-                    <Notificaciones modulo="a1dia" />
+                    <Notificaciones key="a1dia" modulo="a1dia" />
                   </SimpleProtectedRoute>
                 }
               />
@@ -659,7 +659,7 @@ function App() {
                 path="notificaciones/atraso-10-dias"
                 element={
                   <SimpleProtectedRoute requireAdmin={true}>
-                    <Notificaciones modulo="a10dias" />
+                    <Notificaciones key="a10dias" modulo="a10dias" />
                   </SimpleProtectedRoute>
                 }
               />
@@ -668,7 +668,7 @@ function App() {
                 path="notificaciones/estado-cuenta"
                 element={
                   <SimpleProtectedRoute requireAdmin={true}>
-                    <Notificaciones modulo="estadoCuenta" />
+                    <Notificaciones key="estadoCuenta" modulo="estadoCuenta" />
                   </SimpleProtectedRoute>
                 }
               />

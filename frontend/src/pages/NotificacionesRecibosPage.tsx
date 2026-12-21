@@ -1836,11 +1836,16 @@ export default function NotificacionesRecibosPage() {
                 <code className="text-[10px]">envios_notificacion</code>.
               </p>
               <p className="mb-2 text-center text-xs text-muted-foreground">
-                Último envío Recibos:{' '}
+                Último envío Recibos: planificado{' '}
                 <span className="font-semibold tabular-nums text-foreground">
-                  {kpiUltimoEnvio.cantidad}
+                  {kpiUltimoEnvio.planificados}
+                </span>
+                {' · '}
+                enviados{' '}
+                <span className="font-semibold tabular-nums text-foreground">
+                  {kpiUltimoEnvio.enviados}
                 </span>{' '}
-                correo(s) · {kpiUltimoEnvio.cuando}
+                · {kpiUltimoEnvio.cuando}
               </p>
 
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

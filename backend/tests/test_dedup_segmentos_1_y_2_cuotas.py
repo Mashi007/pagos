@@ -213,6 +213,12 @@ def test_envio_dia_siguiente_despacha_otras_reglas_del_mismo_titular(monkeypatch
         "PAGO_2_DIAS_ANTES_PENDIENTE",
     ]
     assert res["enviados"] == 4
+    assert res["por_caso"] == {
+        "PAGO_1_DIA_ATRASADO": {"planificados": 1, "enviados": 1},
+        "PREJUDICIAL": {"planificados": 1, "enviados": 1},
+        "PAGO_10_DIAS_ATRASADO": {"planificados": 1, "enviados": 1},
+        "PAGO_2_DIAS_ANTES_PENDIENTE": {"planificados": 1, "enviados": 1},
+    }
     assert res["detalles_casos_adicionales"] == {
         "dia_siguiente": 1,
         "prejudicial": 1,

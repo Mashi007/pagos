@@ -250,6 +250,8 @@ export interface UltimoEnvioKpiItem {
   fecha: string
   hora: string
   cantidad: number
+  enviados?: number
+  planificados?: number | null
   fecha_envio?: string
 }
 
@@ -1714,6 +1716,8 @@ class NotificacionService {
         fecha: string
         hora: string
         cantidad: number
+        enviados?: number
+        planificados?: number | null
         fecha_envio?: string
       } | null
       /** Cédulas distintas con al menos un registro en recibos_email_envio para este día de corte. */

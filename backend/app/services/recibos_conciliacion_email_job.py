@@ -1069,6 +1069,21 @@ def ejecutar_recibos_envio_slot(
             logger.exception("recibos: commit tras envíos: %s", e)
             raise
 
+    if not solo_simular:
+        from app.services.notificaciones_ultimo_envio_por_caso import (
+            persistir_kpi_resultado_envio,
+        )
+
+        persistir_kpi_resultado_envio(
+            db,
+            "RECIBOS",
+            {
+                "cedulas_distintas": len(cedulas),
+                "enviados": enviados,
+                "total_en_lista": len(cedulas),
+            },
+        )
+
     return {
         "fecha_dia": fecha_dia.isoformat(),
         "slot": RECIBOS_VENTANA_SLOT,

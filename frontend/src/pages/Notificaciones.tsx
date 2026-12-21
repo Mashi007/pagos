@@ -216,6 +216,13 @@ export function Notificaciones({ modulo = 'a1dia' }: NotificacionesProps) {
     }
   }, [tabParam, activeTab, TABS])
 
+  const moduloMontadoRef = useRef(modulo)
+  useEffect(() => {
+    if (moduloMontadoRef.current === modulo) return
+    moduloMontadoRef.current = modulo
+    setActiveTab(tabListadoDefault(modulo))
+  }, [modulo])
+
   useEffect(() => {
     const t = searchParams.get('tab')
     if (
@@ -1830,9 +1837,10 @@ export function Notificaciones({ modulo = 'a1dia' }: NotificacionesProps) {
   const listaCargadaSinFilas =
     !isErrorLista && !isLoadingLista && isFetchedLista && list.length === 0
 
-  const statTabKey = tipoParaKpiYRebotados(activeTab)
+  const statTabKey = tipoParaKpiYRebotados(tabListadoDefault(modulo))
+  const kpiTabKey = statTabKey
   const ultimoEnvioVista = textoUltimoEnvioKpi(
-    statTabKey ? estadisticasPorTab?.[statTabKey]?.ultimo_envio : null
+    kpiTabKey ? estadisticasPorTab?.[kpiTabKey]?.ultimo_envio : null
   )
 
   const controlFechaReferenciaCaracas = (
@@ -2430,12 +2438,16 @@ export function Notificaciones({ modulo = 'a1dia' }: NotificacionesProps) {
                       <Clock className="h-8 w-8 shrink-0 text-sky-600" />
 
                       <div>
-                        <p className="text-2xl font-bold tabular-nums text-sky-800">
-                          {ultimoEnvioVista.cantidad}
-                        </p>
-
                         <p className="text-xs font-medium text-sky-700">
                           Último envío
+                        </p>
+
+                        <p className="text-sm font-semibold tabular-nums text-sky-900">
+                          Planificado {ultimoEnvioVista.planificados}
+                        </p>
+
+                        <p className="text-2xl font-bold tabular-nums text-sky-800">
+                          Enviados {ultimoEnvioVista.enviados}
                         </p>
 
                         <p className="mt-0.5 text-[11px] leading-snug text-sky-800">
