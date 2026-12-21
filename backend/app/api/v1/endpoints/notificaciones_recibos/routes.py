@@ -280,6 +280,21 @@ def post_recibos_ejecutar(body: RecibosEjecutarBody, db: Session = Depends(get_d
         + omitidos
     )
     total = max(int(out.get("cedulas_distintas") or 0), procesados)
+    if not body.solo_simular:
+        try:
+            from app.services.notificaciones_ultimo_envio_por_caso import (
+                registrar_ultimo_envio_caso,
+            )
+
+            registrar_ultimo_envio_caso(
+                db,
+                tipo_caso="RECIBOS",
+                planificados=int(out.get("cedulas_distintas") or 0),
+                enviados=int(out.get("enviados") or 0),
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
     _guardar_progreso_recibos(
         snapshot_progreso_recibos(
             token=token,

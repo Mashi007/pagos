@@ -648,6 +648,11 @@ def _enviar_dia_siguiente_y_otras_reglas(
             omitir_exitos_desde=omitir_exitos_desde,
         )
         acc = _acumular_res_envio(acc, nxt)
+        por_caso = acc.setdefault("por_caso", {})
+        por_caso[tipo_lote] = {
+            "planificados": len(its),
+            "enviados": int(nxt.get("enviados") or 0),
+        }
         offset += len(its)
         if acc.get("cancelado_usuario"):
             break
@@ -725,6 +730,11 @@ def ejecutar_envio_caso_manual(
             res["pausado_limite_gmail"] = True
             if not res.get("motivo_pausa"):
                 res["motivo_pausa"] = MOTIVO_PAUSA_CUPO
+        from app.services.notificaciones_ultimo_envio_por_caso import (
+            persistir_kpi_resultado_envio,
+        )
+
+        persistir_kpi_resultado_envio(db, tipo, res if isinstance(res, dict) else {})
         return res
     if tipo == "PREJUDICIAL":
         items = build_prejudicial_items(db, fecha_referencia=ref)
@@ -808,13 +818,19 @@ def ejecutar_envio_caso_manual(
         if pausado
         else f"Envio manual del caso {tipo} finalizado."
     )
-    return {
+    salida = {
         "mensaje": mensaje,
         "tipo_caso": tipo,
         **res,
         # Dia siguiente acumula 2 Cuotas / 1 Cuota / 3d en res.total_en_lista.
         "total_en_lista": int(res.get("total_en_lista") or len(items)),
     }
+    from app.services.notificaciones_ultimo_envio_por_caso import (
+        persistir_kpi_resultado_envio,
+    )
+
+    persistir_kpi_resultado_envio(db, tipo, salida)
+    return salida
 
 
 def ejecutar_envio_todas_notificaciones(db: Session) -> dict:
