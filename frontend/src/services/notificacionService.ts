@@ -1718,6 +1718,8 @@ class NotificacionService {
     solo_simular?: boolean
     /** Solo envío real: día pasado explícito (admin). */
     forzar_envio_fecha_pasada?: boolean
+    /** La UI lo genera para leer el avance en GET /recibos/ejecutar/progreso. */
+    token_seguimiento?: string
   }): Promise<RecibosEjecutarEnvioResponse> {
     return await apiClient.post<RecibosEjecutarEnvioResponse>(
       `${API_V1}/notificaciones/recibos/ejecutar`,
@@ -1725,8 +1727,29 @@ class NotificacionService {
         fecha_caracas: body.fecha_caracas,
         solo_simular: body.solo_simular ?? false,
         forzar_envio_fecha_pasada: body.forzar_envio_fecha_pasada ?? false,
+        ...(body.token_seguimiento
+          ? { token_seguimiento: body.token_seguimiento }
+          : {}),
       },
       { timeout: TIMEOUT_MS_ENVIO_NOTIFICACIONES_MANUAL }
+    )
+  }
+
+  /** Avance del lote Recibos mientras POST /ejecutar sigue abierto. */
+  async obtenerProgresoRecibosEnvio(): Promise<{
+    token?: string
+    estado?: string
+    procesados?: number
+    total?: number
+    enviados?: number
+    fallidos?: number
+    sin_email?: number
+    omitidos?: number
+    en_curso?: number
+  }> {
+    return await apiClient.get(
+      `${API_V1}/notificaciones/recibos/ejecutar/progreso`,
+      { timeout: 15000 }
     )
   }
 

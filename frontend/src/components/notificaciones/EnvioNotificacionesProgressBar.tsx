@@ -17,6 +17,8 @@ export type EnvioProgressState = {
   /** Recibos: un correo por cédula; no usa cupo Gmail ni reanudación al día siguiente. */
   variante?: 'recibos' | 'notificaciones'
   omitidos?: number
+  /** Recibos: cédula que se está procesando ahora (1 = primera). 0 si no hay una en curso. */
+  en_curso?: number
   /** ESTADO_CUENTA: tope proactivo diario (600). */
   cupo_diario?: number
   enviados_hoy?: number
@@ -34,9 +36,26 @@ export function EnvioNotificacionesProgressBar({
   const procesados = progress
     ? Math.min(progress.procesados, hasta || progress.procesados)
     : 0
+  const enCurso = Math.max(0, Number(progress?.en_curso ?? 0))
+  const avanceVisible =
+    progress?.variante === 'recibos' &&
+    String(progress?.estado || '')
+      .trim()
+      .toLowerCase() !== 'finalizado' &&
+    enCurso > 0
+      ? Math.max(procesados, Math.min(enCurso, hasta || enCurso))
+      : procesados
+  const avanceBarra =
+    progress?.variante === 'recibos' &&
+    String(progress?.estado || '')
+      .trim()
+      .toLowerCase() !== 'finalizado' &&
+    enCurso > procesados
+      ? Math.max(procesados, enCurso - 0.5)
+      : avanceVisible
   const pct =
     progress && hasta > 0
-      ? Math.min(100, Math.round((progress.procesados / hasta) * 100))
+      ? Math.min(100, Math.round((avanceBarra / hasta) * 100))
       : 15
   const estado = String(progress?.estado || '')
     .trim()
@@ -75,13 +94,13 @@ export function EnvioNotificacionesProgressBar({
         : 0
   const enviandoActivo = estado === 'enviando' || estado === 'en_proceso'
   const enviandoIndet =
-    enviandoActivo && procesados <= 0 && !pausado && !cancelado
+    enviandoActivo && avanceVisible <= 0 && !pausado && !cancelado
   const titulo = (() => {
     if (esRecibos) {
       if (!progress || hasta <= 0) return 'Enviando Recibos (1 correo por cédula)…'
       if (estado === 'finalizado')
         return `Recibos: ${procesados} de ${hasta} cédulas`
-      return `Enviando Recibos: ${procesados} de ${hasta} cédulas`
+      return `Enviando Recibos: ${avanceVisible} de ${hasta} cédulas`
     }
     if (!progress) return 'Enviando notificaciones…'
     if (hasta <= 0) return 'Enviando notificaciones…'
@@ -141,7 +160,7 @@ export function EnvioNotificacionesProgressBar({
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={hasta > 0 ? hasta : 100}
-        aria-valuenow={procesados}
+        aria-valuenow={avanceVisible}
         aria-label="Progreso de envio de notificaciones"
       >
         <div

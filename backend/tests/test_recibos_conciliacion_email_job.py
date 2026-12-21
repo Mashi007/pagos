@@ -642,3 +642,120 @@ def test_programar_recibos_tras_cascada_reenvia_si_ya_enviado(monkeypatch):
     job.programar_recibos_tras_cascada_aplicada(99)
     assert seen == [([99], True)]
 
+
+def test_ejecutar_reporta_progreso_por_cedula():
+    db = MagicMock()
+    pagos = [
+        {
+            "pago_id": 1,
+            "cedula": "V-111",
+            "cedula_normalizada": "V111",
+            "fecha_registro": "2026-04-19T08:00:00",
+            "monto_pagado": 1.0,
+        },
+        {
+            "pago_id": 2,
+            "cedula": "V-222",
+            "cedula_normalizada": "V222",
+            "fecha_registro": "2026-04-19T09:00:00",
+            "monto_pagado": 2.0,
+        },
+    ]
+
+    def _datos(_db, cedula_norm, **_kwargs):
+        return {
+            "cedula_display": cedula_norm,
+            "nombre": "Cliente",
+            "fecha_corte": date(2026, 4, 19),
+            "prestamos_list": [{"id": 1, "estado": "APROBADO"}],
+            "amortizaciones_por_prestamo": [],
+            "pagos_realizados": [],
+            "emails": [f"{cedula_norm.lower()}@example.com"],
+        }
+
+    pdf_ok = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF"
+    fixed = date(2026, 4, 19)
+    vistos: list[dict] = []
+
+    with patch(
+        "app.services.recibos_conciliacion_email_job.listar_pagos_recibos_ventana",
+        return_value=pagos,
+    ), patch(
+        "app.services.recibos_conciliacion_email_job.get_email_activo_servicio",
+        return_value=True,
+    ), patch(
+        "app.services.recibos_conciliacion_email_job._ya_enviado_recibo",
+        return_value=False,
+    ), patch(
+        "app.services.recibos_conciliacion_email_job.obtener_datos_estado_cuenta_cliente",
+        side_effect=_datos,
+    ), patch(
+        "app.services.recibos_conciliacion_email_job.cliente_bloqueado_para_notificacion",
+        return_value=(False, ""),
+    ), patch(
+        "app.services.recibos_conciliacion_email_job.obtener_recibos_cliente_estado_cuenta",
+        return_value=[],
+    ), patch(
+        "app.services.recibos_conciliacion_email_job.generar_pdf_estado_cuenta",
+        return_value=pdf_ok,
+    ), patch(
+        "app.services.recibos_conciliacion_email_job.get_modo_pruebas_email",
+        return_value=(False, []),
+    ), patch(
+        "app.services.recibos_conciliacion_email_job.send_email",
+    ):
+        out = ejecutar_recibos_envio_slot(
+            db,
+            fecha_dia=fixed,
+            solo_simular=True,
+            on_progress=vistos.append,
+        )
+
+    assert out["cedulas_distintas"] == 2
+    assert vistos[0]["procesados"] == 0
+    assert vistos[0]["total"] == 2
+    assert vistos[0]["en_curso"] == 0
+    assert any(p["en_curso"] == 1 and p["procesados"] == 0 for p in vistos)
+    assert any(p["procesados"] == 1 and p["en_curso"] == 0 for p in vistos)
+    assert any(p["en_curso"] == 2 and p["procesados"] == 1 for p in vistos)
+    assert vistos[-1]["procesados"] == 2
+    assert vistos[-1]["total"] == 2
+    assert vistos[-1]["en_curso"] == 0
+
+
+def test_progreso_recibos_persiste_y_lee():
+    from app.services.recibos_envio_progreso import (
+        get_progreso_recibos,
+        persist_progreso_recibos,
+        snapshot_progreso_recibos,
+    )
+
+    store: dict = {}
+
+    def _get(_model, clave):
+        return store.get(clave)
+
+    db = MagicMock()
+    db.get.side_effect = _get
+
+    def _add(obj):
+        store[obj.clave] = obj
+
+    db.add.side_effect = _add
+    payload = snapshot_progreso_recibos(
+        token="tok-1",
+        estado="enviando",
+        procesados=1,
+        total=3,
+        enviados=1,
+        en_curso=2,
+    )
+    persist_progreso_recibos(db, payload)
+    assert "recibos_envio_progreso" in store
+    leido = get_progreso_recibos(db)
+    assert leido is not None
+    assert leido["token"] == "tok-1"
+    assert leido["procesados"] == 1
+    assert leido["en_curso"] == 2
+    assert leido["total"] == 3
+

@@ -1,6 +1,7 @@
 """API admin: Recibos (vista previa de pagos en ventana y ejecución manual)."""
 
 import logging
+import uuid
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -8,7 +9,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import SessionLocal, get_db
 from app.core.deps import require_admin
 from app.core.email import preparar_body_html_para_mime
 from app.services.cuota_estado import hoy_negocio, parse_fecha_referencia_negocio
@@ -20,6 +21,11 @@ from app.services.recibos_conciliacion_email_job import (
     ruta_archivo_plantilla_recibos_confirmacion,
 )
 from app.services.recibos_conciliacion_listado_ui import listar_recibos_ventana_con_ui
+from app.services.recibos_envio_progreso import (
+    get_progreso_recibos,
+    persist_progreso_recibos,
+    snapshot_progreso_recibos,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +125,11 @@ class RecibosEjecutarBody(BaseModel):
             "Los jobs automáticos no usan este flag."
         ),
     )
+    token_seguimiento: Optional[str] = Field(
+        None,
+        max_length=80,
+        description="Token de la UI para consultar el avance mientras POST /ejecutar sigue en curso.",
+    )
 
 
 @router.get("/listado")
@@ -148,11 +159,37 @@ def get_recibos_listado(
     }
 
 
+def _guardar_progreso_recibos(payload: dict[str, Any]) -> None:
+    """Persiste el avance en una sesión propia para que GET /ejecutar/progreso lo vea ya."""
+    hb = SessionLocal()
+    try:
+        persist_progreso_recibos(hb, payload)
+        hb.commit()
+    except Exception:
+        try:
+            hb.rollback()
+        except Exception:
+            pass
+        logger.debug("recibos: no se pudo guardar el progreso del envío", exc_info=True)
+    finally:
+        hb.close()
+
+
+@router.get("/ejecutar/progreso")
+def get_recibos_ejecutar_progreso(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Avance del último POST /ejecutar. La UI lo consulta mientras el envío sigue en curso."""
+    actual = get_progreso_recibos(db)
+    if not isinstance(actual, dict):
+        return snapshot_progreso_recibos(token="", estado="idle")
+    return actual
+
+
 @router.post("/ejecutar")
 def post_recibos_ejecutar(body: RecibosEjecutarBody, db: Session = Depends(get_db)):
     """
     Ejecuta el lote Recibos (admin). Simulación: cualquier fecha válida.
     Envío real: hoy sin flag extra; día pasado solo con forzar_envio_fecha_pasada=true (no fechas futuras).
+    El avance por cédula queda en GET /ejecutar/progreso mientras esta petición sigue abierta.
     """
     hoy = hoy_negocio()
     try:
@@ -179,9 +216,83 @@ def post_recibos_ejecutar(body: RecibosEjecutarBody, db: Session = Depends(get_d
     permite_pasado = bool(
         not body.solo_simular and d < hoy and body.forzar_envio_fecha_pasada
     )
-    return ejecutar_recibos_envio_slot(
-        db,
-        fecha_dia=d,
-        solo_simular=body.solo_simular,
-        permite_envio_real_fecha_no_hoy=permite_pasado,
+    token = str(body.token_seguimiento or "").strip() or uuid.uuid4().hex
+    fecha_iso = d.isoformat()
+
+    def _on_progress(p: dict[str, Any]) -> None:
+        _guardar_progreso_recibos(
+            snapshot_progreso_recibos(
+                token=token,
+                estado="enviando",
+                procesados=int(p.get("procesados") or 0),
+                total=int(p.get("total") or 0),
+                enviados=int(p.get("enviados") or 0),
+                fallidos=int(p.get("fallidos") or 0),
+                sin_email=int(p.get("sin_email") or 0),
+                omitidos=int(p.get("omitidos") or 0),
+                en_curso=int(p.get("en_curso") or 0),
+                solo_simular=bool(body.solo_simular),
+                fecha_dia=str(p.get("fecha_dia") or fecha_iso),
+            )
+        )
+
+    _on_progress(
+        {
+            "procesados": 0,
+            "total": 0,
+            "enviados": 0,
+            "fallidos": 0,
+            "sin_email": 0,
+            "omitidos": 0,
+            "en_curso": 0,
+            "fecha_dia": fecha_iso,
+        }
     )
+    try:
+        out = ejecutar_recibos_envio_slot(
+            db,
+            fecha_dia=d,
+            solo_simular=body.solo_simular,
+            permite_envio_real_fecha_no_hoy=permite_pasado,
+            on_progress=_on_progress,
+        )
+    except Exception:
+        _guardar_progreso_recibos(
+            snapshot_progreso_recibos(
+                token=token,
+                estado="error",
+                solo_simular=bool(body.solo_simular),
+                fecha_dia=fecha_iso,
+            )
+        )
+        raise
+    omitidos = (
+        int(out.get("omitidos_sin_email") or 0)
+        + int(out.get("omitidos_ya_enviado") or 0)
+        + int(out.get("omitidos_desistimiento") or 0)
+        + int(out.get("omitidos_sin_datos") or 0)
+        + int(out.get("omitidos_error_estado_cuenta") or 0)
+        + int(out.get("omitidos_cedula_desalineada") or 0)
+    )
+    procesados = (
+        int(out.get("enviados") or 0)
+        + int(out.get("fallidos") or 0)
+        + omitidos
+    )
+    total = max(int(out.get("cedulas_distintas") or 0), procesados)
+    _guardar_progreso_recibos(
+        snapshot_progreso_recibos(
+            token=token,
+            estado="finalizado",
+            procesados=procesados if procesados else total,
+            total=total,
+            enviados=int(out.get("enviados") or 0),
+            fallidos=int(out.get("fallidos") or 0),
+            sin_email=int(out.get("omitidos_sin_email") or 0),
+            omitidos=omitidos,
+            en_curso=0,
+            solo_simular=bool(body.solo_simular),
+            fecha_dia=str(out.get("fecha_dia") or fecha_iso),
+        )
+    )
+    return out
