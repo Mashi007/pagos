@@ -111,3 +111,61 @@ def test_envio_vacio_no_borra_el_kpi_anterior():
     finally:
         db.close()
         engine.dispose()
+
+
+def test_pausa_gmail_cuenta_omitidos_ya_enviados_en_el_kpi():
+    """Reanudacion con cupo: enviados=0 pero ya habia OK omitidos de la campana."""
+    engine = create_engine("sqlite://")
+    Configuracion.__table__.create(engine)
+    db = sessionmaker(bind=engine)()
+    try:
+        registrar_desde_resultado_envio(
+            db,
+            "PREJUDICIAL",
+            {
+                "total_en_lista": 3105,
+                "enviados": 0,
+                "omitidos_ya_enviado": 1711,
+                "pausado_limite_gmail": True,
+                "procesados": 1711,
+            },
+        )
+        db.commit()
+        kpi = ultimo_envio_guardado_de_tab(db, "prejudicial")
+        assert kpi["planificados"] == 3105
+        assert kpi["enviados"] == 1711
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_reanudacion_sin_avance_no_pisa_kpi_con_cero():
+    engine = create_engine("sqlite://")
+    Configuracion.__table__.create(engine)
+    db = sessionmaker(bind=engine)()
+    try:
+        registrar_ultimo_envio_caso(
+            db,
+            tipo_caso="PREJUDICIAL",
+            planificados=3105,
+            enviados=1711,
+            cuando=datetime(2026, 12, 21, 16, 0, tzinfo=TZ_CARACAS),
+        )
+        registrar_desde_resultado_envio(
+            db,
+            "PREJUDICIAL",
+            {
+                "total_en_lista": 3105,
+                "enviados": 0,
+                "omitidos_ya_enviado": 0,
+                "pausado_limite_gmail": True,
+            },
+        )
+        db.commit()
+        kpi = ultimo_envio_guardado_de_tab(db, "prejudicial")
+        assert kpi["planificados"] == 3105
+        assert kpi["enviados"] == 1711
+        assert kpi["hora"] == "16:00"
+    finally:
+        db.close()
+        engine.dispose()
