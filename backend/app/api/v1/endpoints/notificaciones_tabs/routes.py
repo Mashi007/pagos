@@ -652,6 +652,7 @@ def _enviar_dia_siguiente_y_otras_reglas(
         por_caso[tipo_lote] = {
             "planificados": len(its),
             "enviados": int(nxt.get("enviados") or 0),
+            "omitidos_ya_enviado": int(nxt.get("omitidos_ya_enviado") or 0),
         }
         offset += len(its)
         if acc.get("cancelado_usuario"):

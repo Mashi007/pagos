@@ -822,6 +822,9 @@ export function Notificaciones({ modulo = 'a1dia' }: NotificacionesProps) {
             await queryClient.invalidateQueries({
               queryKey: NOTIFICACIONES_QUERY_KEYS.envios,
             })
+            await queryClient.refetchQueries({
+              queryKey: NOTIFICACIONES_ESTADISTICAS_POR_TAB_QUERY_KEY,
+            })
             break
           }
         }

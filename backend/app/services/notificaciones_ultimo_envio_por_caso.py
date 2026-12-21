@@ -110,6 +110,18 @@ def _entero(valor: Any) -> int:
         return 0
 
 
+def enviados_efectivos_lote(resultado: Dict[str, Any]) -> int:
+    """
+    Exitos del lote completo, no solo de esta corrida.
+
+    Tras pausa Gmail, la reanudacion omite los OK previos (omitidos_ya_enviado)
+    y ``enviados`` puede ser 0 aunque ya hayan salido cientos en la campana.
+    """
+    return _entero(resultado.get("enviados")) + _entero(
+        resultado.get("omitidos_ya_enviado")
+    )
+
+
 def registrar_desde_resultado_envio(
     db: Session, tipo_caso: str, resultado: Dict[str, Any]
 ) -> None:
@@ -122,7 +134,7 @@ def registrar_desde_resultado_envio(
             if not isinstance(cifras, dict):
                 continue
             plan = _entero(cifras.get("planificados"))
-            env = _entero(cifras.get("enviados"))
+            env = enviados_efectivos_lote(cifras)
             if plan <= 0 and env <= 0:
                 continue
             registrar_ultimo_envio_caso(
@@ -135,7 +147,7 @@ def registrar_desde_resultado_envio(
     tipo = (tipo_caso or "").strip()
     if not tipo:
         return
-    env = _entero(resultado.get("enviados"))
+    env = enviados_efectivos_lote(resultado)
     if resultado.get("total_en_lista") is not None:
         plan = _entero(resultado.get("total_en_lista"))
     elif tipo == "ESTADO_CUENTA":
@@ -152,6 +164,13 @@ def registrar_desde_resultado_envio(
         plan = 0
     if plan <= 0 and env <= 0:
         return
+    # No pisar un KPI bueno con una reanudacion que no avanzo (cupo inmediato).
+    previo = _leer_mapa(db).get(tipo)
+    if isinstance(previo, dict) and env == 0:
+        prev_env = _entero(previo.get("enviados"))
+        prev_plan = _entero(previo.get("planificados"))
+        if prev_env > 0 and (plan == 0 or plan == prev_plan):
+            return
     registrar_ultimo_envio_caso(
         db,
         tipo_caso=tipo,
