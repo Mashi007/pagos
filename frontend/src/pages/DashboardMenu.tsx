@@ -538,81 +538,40 @@ export function DashboardMenu() {
     setIsRefreshing(true)
 
     try {
+      // 1) Caché cliente (memoria + sessionStorage)
       invalidateDashboardMenuCache()
 
-      // Invalidar y refrescar solo las queries usadas por esta página (auditoría: alinear con queryKeys reales)
+      // 2) Caché servidor (snapshots menú + universo análisis + opciones)
+      //    Sin esto, el refetch devolvía los mismos números hasta 30 min.
+      await apiClient.post('/api/v1/dashboard/menu/refresh', {})
 
-      await queryClient.invalidateQueries({
-        queryKey: ['opciones-filtros'],
-        exact: false,
-      })
+      const menuQueryKeys = [
+        ['opciones-filtros'],
+        ['dashboard-menu'],
+        ['cobranzas-semanales'],
+        [COBRANZAS_ATRASO_DEUDA_QUERY_KEY],
+        ['pagos-ingresados-por-dia'],
+        ['resumen-cobranzas-mensual'],
+        ['cobranzas-por-banco-mensual'],
+        ['dashboard-financiamiento-inicial'],
+      ] as const
 
-      await queryClient.invalidateQueries({
-        queryKey: ['dashboard-menu'],
-        exact: false,
-      })
+      // 3) Invalidar + refetch de TODOS los gráficos (incl. queries aún en stagger)
+      await Promise.all(
+        menuQueryKeys.map(queryKey =>
+          queryClient.invalidateQueries({ queryKey: [...queryKey], exact: false })
+        )
+      )
 
-      await queryClient.invalidateQueries({
-        queryKey: ['cobranzas-semanales'],
-        exact: false,
-      })
-
-      await queryClient.invalidateQueries({
-        queryKey: [COBRANZAS_ATRASO_DEUDA_QUERY_KEY],
-        exact: false,
-      })
-
-      await queryClient.invalidateQueries({
-        queryKey: ['pagos-ingresados-por-dia'],
-        exact: false,
-      })
-
-      await queryClient.invalidateQueries({
-        queryKey: ['resumen-cobranzas-mensual'],
-        exact: false,
-      })
-
-      await queryClient.invalidateQueries({
-        queryKey: ['cobranzas-por-banco-mensual'],
-        exact: false,
-      })
-
-      // Refrescar todas las queries activas del dashboard
-
-      await queryClient.refetchQueries({
-        queryKey: ['opciones-filtros'],
-        exact: false,
-      })
-
-      await queryClient.refetchQueries({
-        queryKey: ['dashboard-menu'],
-        exact: false,
-      })
-
-      await queryClient.refetchQueries({
-        queryKey: ['cobranzas-semanales'],
-        exact: false,
-      })
-
-      await queryClient.refetchQueries({
-        queryKey: [COBRANZAS_ATRASO_DEUDA_QUERY_KEY],
-        exact: false,
-      })
-
-      await queryClient.refetchQueries({
-        queryKey: ['pagos-ingresados-por-dia'],
-        exact: false,
-      })
-
-      await queryClient.refetchQueries({
-        queryKey: ['resumen-cobranzas-mensual'],
-        exact: false,
-      })
-
-      await queryClient.refetchQueries({
-        queryKey: ['cobranzas-por-banco-mensual'],
-        exact: false,
-      })
+      await Promise.all(
+        menuQueryKeys.map(queryKey =>
+          queryClient.refetchQueries({
+            queryKey: [...queryKey],
+            exact: false,
+            type: 'all',
+          })
+        )
+      )
 
       toast.success('Datos actualizados correctamente')
     } catch (error) {
