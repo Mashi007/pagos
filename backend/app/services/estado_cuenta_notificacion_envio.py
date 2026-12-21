@@ -175,12 +175,16 @@ def _payload_progreso(
     indice_inicio: int,
     enviados_hoy: int,
     omitidos: int = 0,
+    en_curso: int = 0,
 ) -> Dict[str, Any]:
     """Progreso absoluto en el universo: dia 1 → 600; dia 2 reanuda en 601."""
     hasta = max(0, int(total_universo))
     proc = max(0, int(procesados_abs))
     if hasta > 0:
         proc = min(proc, hasta)
+    curso = max(0, int(en_curso))
+    if hasta > 0:
+        curso = min(curso, hasta)
     return {
         "procesados": proc,
         "total_en_lista": hasta,
@@ -192,6 +196,7 @@ def _payload_progreso(
         "cupo_diario": MAX_ENVIOS_DIARIOS,
         "enviados_hoy": max(0, int(enviados_hoy)),
         "tipo_caso": TIPO_CASO,
+        "en_curso": curso,
     }
 
 
@@ -438,6 +443,24 @@ def ejecutar_envio_estado_cuenta(
                 ):
                     motivo_pausa = "cancelado_usuario"
                     break
+            except Exception:
+                pass
+
+        if on_progress:
+            try:
+                on_progress(
+                    _payload_progreso(
+                        procesados_abs=indice_inicio + procesados_lote,
+                        total_universo=total_universo,
+                        enviados=enviados,
+                        fallidos=fallidos,
+                        sin_email=sin_email,
+                        indice_inicio=indice_inicio,
+                        enviados_hoy=enviados_hoy,
+                        omitidos=omitidos_bloqueados + omitidos_pdf,
+                        en_curso=indice_inicio + procesados_lote + 1,
+                    )
+                )
             except Exception:
                 pass
 

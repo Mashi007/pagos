@@ -140,6 +140,7 @@ def _kpis_recibos_listado(
     base: Dict[str, Any] = {
         "correos_enviados": 0,
         "correos_rebotados": 0,
+        "ultimo_envio": None,
         "cedulas_registradas_envio_dia": 0,
         "registros_envio_dia_total": 0,
         "olas_envio_recibos_dia": [],
@@ -167,6 +168,11 @@ def _kpis_recibos_listado(
         )
         base["correos_enviados"] = int(env)
         base["correos_rebotados"] = int(reb)
+        from app.services.notificaciones_ultimo_envio_kpi import (
+            ultimo_envio_exitoso_kpi,
+        )
+
+        base["ultimo_envio"] = ultimo_envio_exitoso_kpi(db, "recibos")
 
         reg = (
             db.scalar(

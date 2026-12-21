@@ -16,6 +16,7 @@ import {
   Mail,
   Download,
   Bell,
+  Clock,
   X,
 } from 'lucide-react'
 
@@ -72,6 +73,7 @@ import {
   invalidateListasNotificacionesMora,
 } from '../constants/queryKeys'
 import { envioBatchSigueActivoUi } from '../utils/envioBatchActivo'
+import { textoUltimoEnvioKpi } from '../utils/ultimoEnvioKpi'
 
 import { NOTIFICACIONES_QUERY_KEYS } from '../queries/notificaciones'
 
@@ -401,6 +403,8 @@ export function Notificaciones({ modulo = 'a1dia' }: NotificacionesProps) {
       d_2_antes_vencimiento: { enviados: 0, rebotados: 0 },
 
       recibos: { enviados: 0, rebotados: 0 },
+
+      estado_cuenta: { enviados: 0, rebotados: 0 },
     } as EstadisticasPorTab,
   })
 
@@ -722,6 +726,7 @@ export function Notificaciones({ modulo = 'a1dia' }: NotificacionesProps) {
               String((x as { tipo_caso?: unknown }).tipo_caso || '') === tipoKey
           ) as { procesados?: unknown } | undefined
           const desdeCola = Number(L?.procesados ?? 0)
+          const enCursoN = Number((det && det.en_curso) ?? 0)
           applyEnvioProgress(
             {
               procesados: Number.isFinite(procesadosN) ? procesadosN : 0,
@@ -730,6 +735,11 @@ export function Notificaciones({ modulo = 'a1dia' }: NotificacionesProps) {
               fallidos: Number(ultimo.fallidos ?? 0),
               sin_email: Number(ultimo.sin_email ?? 0),
               tipo_caso: tipoKey,
+              estado: 'en_proceso',
+              en_curso:
+                Number.isFinite(enCursoN) && enCursoN > 0
+                  ? enCursoN
+                  : undefined,
             },
             {
               fijarDesde:
@@ -763,12 +773,16 @@ export function Notificaciones({ modulo = 'a1dia' }: NotificacionesProps) {
             u2.total_en_lista ?? (det2 && det2.total_en_lista) ?? 0
           )
           const proc2 = Number((det2 && det2.procesados) ?? u2.enviados ?? 0)
+          const enCurso2 = Number((det2 && det2.en_curso) ?? 0)
           applyEnvioProgress({
             procesados: Number.isFinite(proc2) ? proc2 : 0,
             total: Number.isFinite(total2) ? total2 : 0,
             enviados: Number(u2.enviados ?? 0),
             fallidos: Number(u2.fallidos ?? 0),
             sin_email: Number(u2.sin_email ?? 0),
+            en_curso:
+              Number.isFinite(enCurso2) && enCurso2 > 0 ? enCurso2 : undefined,
+            estado: 'en_proceso',
           })
           if (!sigue) {
             const estFin = String(u2.estado || '')
@@ -1116,6 +1130,10 @@ export function Notificaciones({ modulo = 'a1dia' }: NotificacionesProps) {
 
         await queryClient.invalidateQueries({
           queryKey: NOTIFICACIONES_ESTADO_CUENTA_LISTA_QUERY_KEY,
+        })
+
+        await queryClient.refetchQueries({
+          queryKey: NOTIFICACIONES_ESTADISTICAS_POR_TAB_QUERY_KEY,
         })
       } catch (e) {
         console.error(e)
@@ -1813,6 +1831,9 @@ export function Notificaciones({ modulo = 'a1dia' }: NotificacionesProps) {
     !isErrorLista && !isLoadingLista && isFetchedLista && list.length === 0
 
   const statTabKey = tipoParaKpiYRebotados(activeTab)
+  const ultimoEnvioVista = textoUltimoEnvioKpi(
+    statTabKey ? estadisticasPorTab?.[statTabKey]?.ultimo_envio : null
+  )
 
   const controlFechaReferenciaCaracas = (
     <div className="flex max-w-full flex-col gap-1 rounded-md border border-gray-200 bg-gray-50/90 px-2 py-1.5 sm:flex-row sm:items-center sm:gap-2">
@@ -2388,7 +2409,7 @@ export function Notificaciones({ modulo = 'a1dia' }: NotificacionesProps) {
 
               {(activeTab as TabId) !== 'configuracion' &&
                 estadisticasPorTab && (
-                  <div className="mb-6 grid grid-cols-2 gap-4 sm:grid-cols-2">
+                  <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                     <div className="flex items-center gap-3 rounded-lg border border-green-200 bg-green-50 p-4">
                       <Mail className="h-8 w-8 text-green-600" />
 
@@ -2405,7 +2426,25 @@ export function Notificaciones({ modulo = 'a1dia' }: NotificacionesProps) {
                       </div>
                     </div>
 
-                    <div className="flex flex-col gap-3 rounded-lg border border-red-200 bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 p-4">
+                      <Clock className="h-8 w-8 shrink-0 text-sky-600" />
+
+                      <div>
+                        <p className="text-2xl font-bold tabular-nums text-sky-800">
+                          {ultimoEnvioVista.cantidad}
+                        </p>
+
+                        <p className="text-xs font-medium text-sky-700">
+                          Último envío
+                        </p>
+
+                        <p className="mt-0.5 text-[11px] leading-snug text-sky-800">
+                          {ultimoEnvioVista.cuando}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-3 rounded-lg border border-red-200 bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between md:col-span-2 xl:col-span-1">
                       <div className="flex items-center gap-3">
                         <AlertTriangle className="h-8 w-8 shrink-0 text-red-600" />
 

@@ -41,4 +41,22 @@ describe('progreso de envío Recibos', () => {
     )
     expect(screen.getByText('Recibos: 2 de 2 cédulas')).toBeTruthy()
   })
+
+  it('en notificaciones muestra el correo en curso aunque procesados siga en 0', () => {
+    render(
+      <EnvioNotificacionesProgressBar
+        progress={{
+          procesados: 0,
+          total: 4,
+          enviados: 0,
+          fallidos: 0,
+          sin_email: 0,
+          hasta: 4,
+          estado: 'en_proceso',
+          en_curso: 1,
+        }}
+      />
+    )
+    expect(screen.getByText('Enviando 1 de 4')).toBeTruthy()
+  })
 })

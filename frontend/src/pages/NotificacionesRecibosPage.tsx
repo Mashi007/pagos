@@ -49,6 +49,7 @@ import {
 } from '../services/notificacionService'
 import { apiClient } from '../services/api'
 import { pathApiComprobanteImagenDesdeHref } from '../utils/comprobanteImagenAuth'
+import { textoUltimoEnvioKpi } from '../utils/ultimoEnvioKpi'
 import { prestamoService } from '../services/prestamoService'
 import { NOTIFICACIONES_RECIBOS_LISTADO_QUERY_KEY_PREFIX } from '../constants/queryKeys'
 import { toast } from 'sonner'
@@ -969,6 +970,7 @@ export default function NotificacionesRecibosPage() {
   const list: ReciboConciliacionFila[] = data?.pagos ?? []
   const kpiEnviados = data?.kpis?.correos_enviados ?? 0
   const kpiRebotados = data?.kpis?.correos_rebotados ?? 0
+  const kpiUltimoEnvio = textoUltimoEnvioKpi(data?.kpis?.ultimo_envio)
   const kpiRegDia = data?.kpis?.cedulas_registradas_envio_dia ?? 0
   const kpiCedVentana = data?.kpis?.cedulas_en_ventana_total ?? 0
   const kpiPagosVentana = data?.kpis?.pagos_en_ventana_total ?? 0
@@ -1832,6 +1834,13 @@ export default function NotificacionesRecibosPage() {
                 </span>{' '}
                 fallidos en{' '}
                 <code className="text-[10px]">envios_notificacion</code>.
+              </p>
+              <p className="mb-2 text-center text-xs text-muted-foreground">
+                Último envío Recibos:{' '}
+                <span className="font-semibold tabular-nums text-foreground">
+                  {kpiUltimoEnvio.cantidad}
+                </span>{' '}
+                correo(s) · {kpiUltimoEnvio.cuando}
               </p>
 
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

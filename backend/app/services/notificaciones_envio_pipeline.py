@@ -567,7 +567,7 @@ def _enviar_correos_items(
 
         _ventana_omitir = _hoy_n()
 
-    def _report_progress(procesados: int) -> None:
+    def _report_progress(procesados: int, en_curso: int = 0) -> None:
         if not on_progress:
             return
         try:
@@ -583,6 +583,7 @@ def _enviar_correos_items(
                     "omitidos_desistimiento": int(omitidos_desistimiento),
                     "omitidos_ya_enviado": int(omitidos_ya_enviado),
                     "omitidos_ya_pagado": int(omitidos_ya_pagado),
+                    "en_curso": int(en_curso),
                 }
             )
         except Exception:
@@ -659,6 +660,9 @@ def _enviar_correos_items(
                         break
                 except Exception:
                     logger.debug("[notif_envio] check cancel fallo", exc_info=True)
+            # Marca el item en curso antes del PDF/SMTP: si no, la barra queda en 0
+            # hasta que termina el primer correo (y en un lote de 1, hasta el final).
+            _report_progress(idx, en_curso=idx + 1)
             item_id_log = item.get("cedula") or str(item.get("prestamo_id") or idx)
             tipo = get_tipo_for_item(item)
             cid = item.get("cliente_id")

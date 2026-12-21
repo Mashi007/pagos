@@ -246,10 +246,20 @@ export interface ClientesRetrasadosResponse {
   liquidados?: LiquidadoItem[]
 }
 
+export interface UltimoEnvioKpiItem {
+  fecha: string
+  hora: string
+  cantidad: number
+  fecha_envio?: string
+}
+
 export interface EstadisticasTabItem {
   enviados: number
 
   rebotados: number
+
+  /** Ultimo lote exitoso de esta pestana: fecha, hora Caracas y cantidad. */
+  ultimo_envio?: UltimoEnvioKpiItem | null
 }
 
 export interface EstadisticasPorTab {
@@ -280,6 +290,9 @@ export interface EstadisticasPorTab {
   /** Correos estado de cuenta «Recibos» (tipo_tab recibos en envios_notificacion). */
 
   recibos?: EstadisticasTabItem
+
+  /** Envíos de Estado de cuenta (tipo_tab estado_cuenta). */
+  estado_cuenta?: EstadisticasTabItem
 }
 
 /** Fila del listado Recibos (pago conciliado + contexto cuota/cliente como notificaciones). */
@@ -1175,6 +1188,8 @@ class NotificacionService {
         /** Objetivo del lote (= total). */
         hasta?: number
         tipo_caso?: string
+        /** Item que se esta enviando ahora (1 = primero). 0 si no hay uno en curso. */
+        en_curso?: number
         /** ESTADO_CUENTA: tope proactivo diario (600). */
         cupo_diario?: number
         enviados_hoy?: number
@@ -1267,6 +1282,7 @@ class NotificacionService {
       cupo_diario?: number
       enviados_hoy?: number
       desde_checkpoint?: number
+      en_curso?: number
     }) => {
       const hasta = Number.isFinite(p.total) ? p.total : 0
       const proc = Number.isFinite(p.procesados) ? p.procesados : 0
@@ -1292,6 +1308,7 @@ class NotificacionService {
         tipo_caso: tipo,
         cupo_diario: p.cupo_diario,
         enviados_hoy: p.enviados_hoy,
+        en_curso: p.en_curso,
       })
     }
     while (Date.now() < deadline) {
@@ -1366,6 +1383,11 @@ class NotificacionService {
               ? (detRec as Record<string, unknown>).enviados_hoy
               : NaN
           )
+          const enCursoN = Number(
+            detRec && 'en_curso' in detRec
+              ? (detRec as Record<string, unknown>).en_curso
+              : NaN
+          )
           emitirProgreso({
             procesados: Number.isFinite(procesadosN) ? procesadosN : 0,
             total: Number.isFinite(totalN) ? totalN : 0,
@@ -1379,6 +1401,8 @@ class NotificacionService {
             enviados_hoy: Number.isFinite(enviadosHoyN)
               ? enviadosHoyN
               : undefined,
+            en_curso:
+              Number.isFinite(enCursoN) && enCursoN > 0 ? enCursoN : undefined,
           })
           await new Promise<void>(resolve => {
             window.setTimeout(resolve, pollMs)
@@ -1686,6 +1710,12 @@ class NotificacionService {
     kpis: {
       correos_enviados: number
       correos_rebotados: number
+      ultimo_envio?: {
+        fecha: string
+        hora: string
+        cantidad: number
+        fecha_envio?: string
+      } | null
       /** Cédulas distintas con al menos un registro en recibos_email_envio para este día de corte. */
       cedulas_registradas_envio_dia: number
       /** Filas en recibos_email_envio ese día (suma de lotes; suele coincidir con cédulas salvo dos slots). */

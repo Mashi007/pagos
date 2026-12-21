@@ -37,20 +37,22 @@ export function EnvioNotificacionesProgressBar({
     ? Math.min(progress.procesados, hasta || progress.procesados)
     : 0
   const enCurso = Math.max(0, Number(progress?.en_curso ?? 0))
-  const avanceVisible =
-    progress?.variante === 'recibos' &&
+  const envioEnCurso =
     String(progress?.estado || '')
       .trim()
       .toLowerCase() !== 'finalizado' &&
-    enCurso > 0
+    String(progress?.estado || '')
+      .trim()
+      .toLowerCase() !== 'pausado_limite_gmail' &&
+    String(progress?.estado || '')
+      .trim()
+      .toLowerCase() !== 'cancelado_usuario'
+  const avanceVisible =
+    envioEnCurso && enCurso > 0
       ? Math.max(procesados, Math.min(enCurso, hasta || enCurso))
       : procesados
   const avanceBarra =
-    progress?.variante === 'recibos' &&
-    String(progress?.estado || '')
-      .trim()
-      .toLowerCase() !== 'finalizado' &&
-    enCurso > procesados
+    envioEnCurso && enCurso > procesados
       ? Math.max(procesados, enCurso - 0.5)
       : avanceVisible
   const pct =
@@ -111,11 +113,11 @@ export function EnvioNotificacionesProgressBar({
     if (pausado) return `Pausado en ${procesados} de ${hasta} (cupo Gmail)`
     if (cancelado) return `Cancelado en ${procesados} de ${hasta}`
     if (desde > 0 && esEstadoCuenta)
-      return `Reanudando: ${procesados} de ${hasta} (siguiente tras cupo ${cupoDia})`
-    if (desde > 0) return `Reanudando: ${procesados} de ${hasta}`
+      return `Reanudando: ${avanceVisible} de ${hasta} (siguiente tras cupo ${cupoDia})`
+    if (desde > 0) return `Reanudando: ${avanceVisible} de ${hasta}`
     if (esEstadoCuenta)
-      return `Enviando ${procesados} de ${hasta} (máx. ${cupoDia}/día)`
-    return `Enviando ${procesados} de ${hasta}`
+      return `Enviando ${avanceVisible} de ${hasta} (máx. ${cupoDia}/día)`
+    return `Enviando ${avanceVisible} de ${hasta}`
   })()
 
   return (
@@ -146,7 +148,7 @@ export function EnvioNotificacionesProgressBar({
           </div>
           <div>
             <div className="opacity-70">Ahora</div>
-            <div className="font-semibold">{procesados}</div>
+            <div className="font-semibold">{avanceVisible}</div>
           </div>
           <div>
             <div className="opacity-70">Hasta (lista)</div>
