@@ -332,6 +332,26 @@ export async function validarCedulaPublico(
 
   const tok = (opts?.accessToken || '').trim()
 
+  if (!tok && o.toLowerCase() === 'infopagos') {
+    // Flujo interno: con la sesión de personal el backend devuelve el nombre completo.
+    try {
+      return await apiClient.get<ValidarCedulaResponse>(url, {
+        timeout: FETCH_TIMEOUT_VALIDAR_CEDULA_MS,
+      })
+    } catch (e: unknown) {
+      const st = (e as { response?: { status?: number } })?.response?.status
+      if (st === 429) {
+        return {
+          ok: false,
+          error: 'Demasiadas consultas. Espere un minuto e intente de nuevo.',
+        }
+      }
+      const raw =
+        e instanceof Error ? e.message : 'Error de conexión con el servidor.'
+      return { ok: false, error: mensajeErrorRedPublico(raw) }
+    }
+  }
+
   if (tok) headers.Authorization = `Bearer ${tok}`
 
   try {

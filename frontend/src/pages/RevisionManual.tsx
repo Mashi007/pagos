@@ -47,6 +47,7 @@ import {
 } from '../constants/queryKeys'
 
 import { resumeRevisionManualCerrarBgPoller } from '../utils/revisionManualCerrarBgPoller'
+import { usePermissions } from '../hooks/usePermissions'
 
 interface PrestamoRevision {
   prestamo_id: number
@@ -145,6 +146,8 @@ function getStoredState(): {
 }
 
 export function RevisionManual() {
+  const { canDeletePrestamo } = usePermissions()
+  const puedeEliminar = canDeletePrestamo()
   const stored = getStoredState()
 
   const [filtro, setFiltro] = useState<
@@ -898,20 +901,22 @@ export function RevisionManual() {
                                 ✎ No
                               </Button>
 
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-8 border-red-200 px-2 text-xs text-red-600 hover:border-red-300 hover:bg-red-50"
-                                onClick={() =>
-                                  handleEliminar(
-                                    prestamo.prestamo_id,
-                                    prestamo.nombres
-                                  )
-                                }
-                              >
-                                <Trash2 className="mr-1 h-3 w-3" />
-                                Eliminar
-                              </Button>
+                              {puedeEliminar && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-8 border-red-200 px-2 text-xs text-red-600 hover:border-red-300 hover:bg-red-50"
+                                  onClick={() =>
+                                    handleEliminar(
+                                      prestamo.prestamo_id,
+                                      prestamo.nombres
+                                    )
+                                  }
+                                >
+                                  <Trash2 className="mr-1 h-3 w-3" />
+                                  Eliminar
+                                </Button>
+                              )}
                             </div>
                           )}
 
@@ -943,20 +948,22 @@ export function RevisionManual() {
                                 ✎ No
                               </Button>
 
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-8 border-red-200 text-xs text-red-600 hover:bg-red-50"
-                                onClick={() =>
-                                  handleEliminar(
-                                    prestamo.prestamo_id,
-                                    prestamo.nombres
-                                  )
-                                }
-                              >
-                                <Trash2 className="mr-1 h-3 w-3" />
-                                Eliminar
-                              </Button>
+                              {puedeEliminar && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-8 border-red-200 text-xs text-red-600 hover:bg-red-50"
+                                  onClick={() =>
+                                    handleEliminar(
+                                      prestamo.prestamo_id,
+                                      prestamo.nombres
+                                    )
+                                  }
+                                >
+                                  <Trash2 className="mr-1 h-3 w-3" />
+                                  Eliminar
+                                </Button>
+                              )}
                             </div>
                           )}
 

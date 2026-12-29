@@ -1,5 +1,18 @@
 # Sistema de Permisos y Niveles de Usuarios
 
+## Permisos de escritura vigentes en la API
+
+`backend/app/core/write_permissions.py` se aplica a toda petición POST/PUT/PATCH/DELETE autenticada:
+
+| Rol | Escritura |
+|-----|-----------|
+| `viewer` y roles desconocidos | Ninguna (solo lectura) |
+| `operator` | Operación diaria: clientes, préstamos, pagos, revisión manual, escáner |
+| `manager` | Lo anterior y pagos reportados de Cobros |
+| `admin` | Todo, incluida configuración, catálogos, entrenamiento de IA y reportes |
+
+Eliminar un préstamo desde Revisión Manual queda reservado a `admin` y `operator`.
+
 ## 📋 Resumen Ejecutivo
 
 El sistema tiene **3 roles principales** con acceso diferenciado:

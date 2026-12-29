@@ -21,6 +21,7 @@ from app.core.it_master_access import is_it_master_email
 from app.core.rol_normalization import canonical_rol
 from app.core.security import decode_token
 from app.core.user_utils import user_to_response
+from app.core.write_permissions import enforce_write_permission
 from app.models.finiquito import FiniquitoUsuarioAcceso
 from app.models.user import User
 from app.schemas.auth import UserResponse
@@ -63,9 +64,6 @@ def _auth_user_cache_set(email: str, user: UserResponse) -> None:
 # manager: Gestión operativa
 # operator: Operaciones básicas
 # viewer: Solo lectura
-
-ROLES_BLOQUEADOS_AUDITORIA_CARTERA = frozenset({"operator", "viewer"})
-
 
 def _fake_user_response(email: str) -> UserResponse:
     """Usuario mínimo cuando no existe en BD (admin desde env)."""
@@ -150,6 +148,7 @@ def get_current_user(
             detail="Use el token solo en el portal Finiquito",
         )
     current = staff_user_from_access_token_payload(db, payload)
+    enforce_write_permission(current.rol, request.method, request.url.path)
     try:
         request.state.user = current
     except Exception:
@@ -221,11 +220,11 @@ def require_operator_or_higher(
 
 
 def forbid_operator_clientes_gestion(
-    current: UserResponse = Depends(get_current_user),
+    current: UserResponse = Depends(require_operator_or_higher),
 ) -> UserResponse:
     """
-    CRM / gestión de clientes (listado, KPIs, alta/edición/baja, carga masiva, revisar).
-    Operadores, gerentes y admin tienen acceso (antes se bloqueaba operator).
+    CRM / gestión de clientes (KPIs, alta/edición/baja, carga masiva, revisar).
+    Operadores, gerentes y admin tienen acceso; el rol de solo lectura no.
     Se mantiene el nombre de la dependencia por compatibilidad con rutas existentes.
     """
     return current
@@ -238,7 +237,7 @@ def require_auditoria_cartera_access(
 ) -> UserResponse:
     """Auditoria de cartera: denegado a rol operator / viewer."""
     r = canonical_rol(current_user.rol)
-    if r in ROLES_BLOQUEADOS_AUDITORIA_CARTERA:
+    if r not in ("admin", "manager"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="La auditoria de cartera no esta disponible para su rol.",

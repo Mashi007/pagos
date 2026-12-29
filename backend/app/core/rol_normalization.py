@@ -32,6 +32,5 @@ def canonical_rol(rol: Optional[str]) -> str:
         return "admin"
     if r in ("gerente", "supervisor"):
         return "manager"
-    if r == "operativo":
-        return "viewer"
-    return r
+    # "operativo" (migración legada) y cualquier valor desconocido: solo lectura.
+    return "viewer"

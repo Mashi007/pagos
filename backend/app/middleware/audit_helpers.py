@@ -27,6 +27,67 @@ _SENSITIVE_KEY_LOWER = frozenset(
     }
 )
 
+# Fragmentos que delatan un secreto aunque el nombre del campo tenga prefijo o sufijo
+# (openai_api_key, google_oauth_client_secret, google_credentials_json, ...).
+_SENSITIVE_KEY_FRAGMENTS = (
+    "password",
+    "passwd",
+    "contrasena",
+    "contraseña",
+    "secret",
+    "api_key",
+    "apikey",
+    "api-key",
+    "private_key",
+    "privatekey",
+    "credential",
+    "credencial",
+    "authorization",
+    "token",
+    "bearer",
+)
+
+_NON_SENSITIVE_KEYS = frozenset({"max_tokens", "tokens_usados", "token_type", "page_token"})
+
+_JSON_KEY_RE = re.compile(r'"((?:[^"\\]|\\.)*)"\s*:\s*')
+_JSON_STRING_RE = re.compile(r'"(?:[^"\\]|\\.)*(?:"|\\?$)', re.S)
+_JSON_SCALAR_RE = re.compile(r'[^,}\]]*')
+
+
+def is_sensitive_audit_key(key: Any) -> bool:
+    lk = str(key).strip().lower()
+    if lk in _SENSITIVE_KEY_LOWER:
+        return True
+    if lk in _NON_SENSITIVE_KEYS:
+        return False
+    return any(frag in lk for frag in _SENSITIVE_KEY_FRAGMENTS)
+
+
+def redact_detalles_text(detalles: Optional[str]) -> Optional[str]:
+    """Oculta secretos en el texto JSON de `auditoria.detalles`, aunque esté truncado."""
+    if not detalles or '"' not in detalles:
+        return detalles
+    out = []
+    pos = 0
+    while True:
+        m = _JSON_KEY_RE.search(detalles, pos)
+        if m is None:
+            break
+        start = m.end()
+        out.append(detalles[pos:start])
+        if not is_sensitive_audit_key(m.group(1)):
+            pos = start
+            continue
+        if start < len(detalles) and detalles[start] in "{[":
+            # Objeto o lista secreta: se descarta el resto del texto.
+            out.append('"[REDACTED]"')
+            return "".join(out)
+        vm = _JSON_STRING_RE.match(detalles, start) or _JSON_SCALAR_RE.match(detalles, start)
+        out.append('"[REDACTED]"')
+        pos = vm.end()
+    out.append(detalles[pos:])
+    return "".join(out)
+
 
 def is_auth_credential_path(path: str) -> bool:
     """Rutas donde el cuerpo suele llevar contrasena o tokens: no persistir JSON parseado."""
@@ -116,8 +177,7 @@ def redact_body_for_audit(path: str, body_data: Any, max_depth: int = 6) -> Any:
         if isinstance(obj, dict):
             out: Dict[str, Any] = {}
             for k, v in obj.items():
-                lk = str(k).lower()
-                if lk in _SENSITIVE_KEY_LOWER or lk.endswith("_token"):
+                if is_sensitive_audit_key(k):
                     out[k] = "[REDACTED]"
                 elif isinstance(v, dict):
                     out[k] = _walk(v, depth + 1)

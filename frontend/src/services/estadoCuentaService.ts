@@ -56,20 +56,6 @@ function mensajeErrorRedPublico(msg: string): string {
 export interface ValidarCedulaEstadoCuentaResponse {
   ok: boolean
 
-  nombre?: string
-
-  email?: string
-
-  error?: string
-}
-
-export interface SolicitarEstadoCuentaResponse {
-  ok: boolean
-
-  pdf_base64?: string
-
-  mensaje?: string
-
   error?: string
 }
 
@@ -287,73 +273,5 @@ export async function verificarCodigo(
     const raw =
       e instanceof Error ? e.message : 'Error de conexión con el servidor.'
     return { ok: false, error: mensajeErrorRedPublico(raw) }
-  }
-}
-
-/** Público: solicitar estado de cuenta (genera PDF, envía al email, devuelve PDF en base64). Sin auth. */
-
-export async function solicitarEstadoCuenta(
-  cedula: string,
-  opts?: { origen?: string }
-): Promise<SolicitarEstadoCuentaResponse> {
-  const url = `${BASE}/solicitar-estado-cuenta`
-
-  try {
-    const res = await fetchWithTimeout(
-      url,
-      {
-        method: 'POST',
-
-        headers: { 'Content-Type': 'application/json' },
-
-        body: JSON.stringify(
-          opts?.origen
-            ? { cedula: cedula.slice(0, 20).trim(), origen: opts.origen }
-            : { cedula: cedula.slice(0, 20).trim() }
-        ),
-
-        credentials: 'same-origin',
-      },
-      FETCH_TIMEOUT_SLOW_MS
-    )
-
-    if (res.status === 429) {
-      return {
-        ok: false,
-        error:
-          'Ha alcanzado el límite de consultas por hora. Intente más tarde.',
-      }
-    }
-
-    const text = await res.text()
-
-    let data: SolicitarEstadoCuentaResponse
-
-    try {
-      data = text ? JSON.parse(text) : {}
-    } catch {
-      return {
-        ok: false,
-        error: (text || `Error ${res.status}. Intente más tarde.`).slice(
-          0,
-          200
-        ),
-      }
-    }
-
-    if (!res.ok && data && typeof data === 'object') {
-      return {
-        ok: false,
-        error:
-          (data as SolicitarEstadoCuentaResponse).error ||
-          `Error ${res.status}.`,
-      }
-    }
-
-    return data
-  } catch (e: unknown) {
-    const msg =
-      e instanceof Error ? e.message : 'Error de conexión con el servidor.'
-    return { ok: false, error: msg }
   }
 }
