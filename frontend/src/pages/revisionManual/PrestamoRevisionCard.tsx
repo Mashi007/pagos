@@ -30,8 +30,11 @@ import {
   type CuotaData,
   type PrestamoData,
 } from './EditarRevisionManual.helpers'
+import { usePermissions } from '../../hooks/usePermissions'
+import { transicionEstadoPrestamoPermitida } from '../../utils/estadoPrestamoPermisos'
 
 export type PrestamoRevisionCardProps = {
+  estadoOriginal?: string
   prestamoData: Partial<PrestamoData>
   setPrestamoData: Dispatch<SetStateAction<Partial<PrestamoData>>>
   setCuotasData: Dispatch<SetStateAction<Partial<CuotaData>[]>>
@@ -52,6 +55,7 @@ export type PrestamoRevisionCardProps = {
 }
 
 export function PrestamoRevisionCard({
+  estadoOriginal,
   prestamoData,
   setPrestamoData,
   setCuotasData,
@@ -68,6 +72,11 @@ export function PrestamoRevisionCard({
   handleGuardarFechaYRecalcularVencimientos,
   formatDateForInput,
 }: PrestamoRevisionCardProps) {
+  const { isItMaster } = usePermissions()
+  const estadoBase = estadoOriginal || prestamoData.estado
+  const opcionesEstado = opcionesSelectEstadoPrestamoRevision(estadoBase).filter(
+    o => isItMaster || transicionEstadoPrestamoPermitida(estadoBase, o.value)
+  )
   return (
     <Card>
       <CardHeader>
@@ -94,7 +103,7 @@ export function PrestamoRevisionCard({
               <SelectValue placeholder="Seleccionar estado" />
             </SelectTrigger>
             <SelectContent>
-              {opcionesSelectEstadoPrestamoRevision(prestamoData.estado).map(
+              {opcionesEstado.map(
                 o => (
                   <SelectItem key={o.value} value={o.value}>
                     {o.label}
@@ -129,6 +138,12 @@ export function PrestamoRevisionCard({
                 }}
                 className={`pl-10 ${errores['total_financiamiento'] ? 'border-red-500 focus-visible:ring-red-400' : ''}`}
                 placeholder="0.00"
+                readOnly={!isItMaster}
+                title={
+                  isItMaster
+                    ? undefined
+                    : 'Solo itmaster@ puede cambiar el monto financiado'
+                }
               />
             </div>
             {errores['total_financiamiento'] && (

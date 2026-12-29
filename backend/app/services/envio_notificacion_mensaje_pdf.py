@@ -9,6 +9,8 @@ from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Optional
 from xml.sax.saxutils import escape
 
+from app.utils.html_pdf_sanitizer import create_pdf_xhtml2pdf, sanitize_html_for_pdf
+
 if TYPE_CHECKING:
     from app.models.envio_notificacion import EnvioNotificacion
 
@@ -62,7 +64,8 @@ def _reportlab_pdf_from_plain(text: str) -> Optional[bytes]:
     try:
         from reportlab.lib.pagesizes import letter
         from reportlab.lib.styles import getSampleStyleSheet
-        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+        from reportlab.platypus import SimpleDocTemplate, Spacer
+        from app.utils.pdf_markup import Paragraph
     except ImportError as e:
         logger.warning("[MENSAJE_PDF] reportlab no disponible: %s", e)
         return None
@@ -94,7 +97,7 @@ def generar_mensaje_envio_pdf_bytes(envio: "EnvioNotificacion") -> Optional[byte
             f"{escape(texto)}</pre>"
         )
     else:
-        inner = html_snippet
+        inner = sanitize_html_for_pdf(html_snippet)
 
     full_doc = (
         "<?xml version='1.0' encoding='utf-8'?>\n"
@@ -110,10 +113,8 @@ def generar_mensaje_envio_pdf_bytes(envio: "EnvioNotificacion") -> Optional[byte
     )
 
     try:
-        from xhtml2pdf import pisa
-
         buf = io.BytesIO()
-        result = pisa.CreatePDF(full_doc, dest=buf, encoding="utf-8")
+        result = create_pdf_xhtml2pdf(full_doc, buf)
         pdf = buf.getvalue()
         if pdf[:4] == b"%PDF" and len(pdf) > 80:
             if getattr(result, "err", 0):

@@ -1480,7 +1480,7 @@ def _pago_reportado_list_items_from_rows(
                 obs_gemini = f"Gemini no coincide exacto ({gem_raw})"
         partes_reglas = partes_por_fila[i] if i < len(partes_por_fila) else []
         partes_final = partes_reglas + ([obs_gemini] if obs_gemini else [])
-        # Umbral ≥600: no siempre queda en reglas; hacerlo visible en observación de cola.
+        # Umbral ≥300: no siempre queda en reglas; hacerlo visible en observación de cola.
         if reportado_exento_autoconciliacion(
             getattr(r, "monto", None),
             moneda=getattr(r, "moneda", None),

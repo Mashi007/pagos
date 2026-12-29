@@ -1,8 +1,8 @@
 /**
  * Alineado con backend MONTO_UMBRAL_REVISION_MANUAL:
- * cifra >= 600 (Bs o USD, sin convertir) → revisión manual.
+ * cifra >= 300 (Bs o USD, sin convertir) → revisión manual.
  */
-export const MONTO_UMBRAL_REVISION_MANUAL = 600
+export const MONTO_UMBRAL_REVISION_MANUAL = 300
 
 export function montoRequiereRevisionManual(
   monto: number | null | undefined

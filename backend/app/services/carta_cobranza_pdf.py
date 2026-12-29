@@ -6,14 +6,20 @@ ReportLab no soporta <img> dentro de Paragraph; si la plantilla incluye un img c
 se extrae y se usa como logo al inicio del PDF y se elimina la etiqueta del texto.
 """
 import base64
+import html
 import io
+import ipaddress
 import json
 import logging
 import re
+import socket
 import tempfile
+import urllib.parse
 import urllib.request
 from datetime import date
 from typing import Any, Optional, Tuple
+
+from app.utils.pdf_markup import pdf_text
 
 logger = logging.getLogger(__name__)
 
@@ -188,6 +194,7 @@ def _reemplazar_variables_plantilla_pdf(texto: Optional[str], contexto: dict, da
             value = ""
         elif not isinstance(value, str):
             value = str(value)
+        value = pdf_text(value)
         result = result.replace("{{" + key + "}}", value).replace("{" + key + "}", value)
     return result
 
@@ -415,12 +422,33 @@ def _extraer_logo_base64_de_plantilla(texto: str) -> Tuple[Optional[str], str]:
     return path, texto_sin_img
 
 
+_LOGO_MAX_BYTES = 5 * 1024 * 1024
+
+
+def _validar_url_publica(url: str) -> None:
+    """Solo permite descargar logos desde servidores públicos http/https."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("URL de logo no permitida")
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    for info in socket.getaddrinfo(parsed.hostname, port, proto=socket.IPPROTO_TCP):
+        if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
+            raise ValueError("URL de logo apunta a una red interna")
+
+
+class _RedireccionPublica(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _validar_url_publica(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _descargar_logo_remoto_a_temporal(url: str) -> Optional[str]:
     """
     Descarga un logo remoto (http/https) a un archivo temporal y devuelve su ruta.
     Retorna None si falla la descarga o el contenido no parece imagen.
     """
     try:
+        _validar_url_publica(url)
         req = urllib.request.Request(
             url,
             headers={
@@ -428,10 +456,11 @@ def _descargar_logo_remoto_a_temporal(url: str) -> Optional[str]:
                 "Accept": "image/*,*/*;q=0.8",
             },
         )
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        opener = urllib.request.build_opener(_RedireccionPublica)
+        with opener.open(req, timeout=8) as resp:
             content_type = (resp.headers.get("Content-Type") or "").lower()
-            raw = resp.read()
-        if not raw:
+            raw = resp.read(_LOGO_MAX_BYTES + 1)
+        if not raw or len(raw) > _LOGO_MAX_BYTES:
             return None
         # Validación simple: content-type imagen o cabeceras binarias típicas.
         firma_ok = raw.startswith(b"\x89PNG") or raw.startswith(b"\xff\xd8\xff") or raw.startswith(b"GIF87a") or raw.startswith(b"GIF89a")
@@ -463,7 +492,7 @@ def _extraer_logo_remoto_de_plantilla(texto: str) -> Tuple[Optional[str], str]:
     match = _IMG_REMOTE_PATTERN.search(texto)
     if not match:
         return None, texto
-    url = (match.group(1) or "").strip()
+    url = html.unescape((match.group(1) or "").strip())
     path = _descargar_logo_remoto_a_temporal(url) if url else None
     texto_sin_img = _IMG_REMOTE_PATTERN.sub("", texto, count=1)
     return path, texto_sin_img
@@ -632,7 +661,8 @@ def build_pdf_bytes(
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import cm
     from reportlab.lib.enums import TA_LEFT, TA_RIGHT, TA_JUSTIFY
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Image, Table, TableStyle
+    from reportlab.platypus import SimpleDocTemplate, Spacer, Image, Table, TableStyle
+    from app.utils.pdf_markup import Paragraph
     from reportlab.lib.utils import ImageReader
     import os
 
@@ -745,7 +775,7 @@ def build_pdf_bytes(
         monto_cuotas_html = _default.format(
             monto_total_usd=datos.get("monto_total_usd", "0.00"),
             num_cuotas=datos.get("num_cuotas", "0"),
-            fechas_str=fechas_str,
+            fechas_str=pdf_text(fechas_str),
         )
     story.append(Paragraph(_sanitize_for_reportlab(monto_cuotas_html), s_body))
 

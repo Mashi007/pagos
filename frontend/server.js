@@ -1203,20 +1203,7 @@ app.get(FRONTEND_BASE + '/*', (req, res, next) => {
   // No servir index.html para rutas que parecen archivos estáticos (assets)
   const subPath = req.path.slice(FRONTEND_BASE.length) || '/'
   if (subPath.startsWith('/assets/')) {
-    const filePath = path.join(distPath, subPath)
-    if (existsSync(filePath)) {
-      const basename = path.basename(filePath)
-      if (isHashedBuildAsset(filePath, basename)) {
-        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
-      } else {
-        applyNoStoreHeaders(res)
-      }
-      if (subPath.endsWith('.js'))
-        res.setHeader('Content-Type', 'application/javascript; charset=utf-8')
-      else if (subPath.endsWith('.css'))
-        res.setHeader('Content-Type', 'text/css; charset=utf-8')
-      return res.sendFile(filePath)
-    }
+    // express.static ya sirve dist; aquí solo se responde a archivos faltantes.
     if (subPath.endsWith('.js')) {
       // 404 + application/javascript: import() falla con "failed to fetch dynamically imported
       // module" y pagos-bootstrap recarga con ?nocache=. Un stub 200 sin exports ES provoca

@@ -1,4 +1,5 @@
 import React, { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { SoloItMaster } from '../components/auth/SoloItMaster'
 import {
   ArrowDown,
   ArrowUp,
@@ -716,6 +717,7 @@ function DetalleBucketsPanel({
             <span className="text-sm font-semibold text-slate-900">
               {formatCurrency(montoFiltrado)}
             </span>
+            <SoloItMaster>
             <Button
               type="button"
               variant="outline"
@@ -730,6 +732,7 @@ function DetalleBucketsPanel({
               )}
               Excel
             </Button>
+            </SoloItMaster>
           </div>
         </div>
         <div className="grid gap-2 sm:grid-cols-3">

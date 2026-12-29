@@ -91,7 +91,8 @@ def generar_pdf_estado_cuenta(
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import inch
-    from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Image, SimpleDocTemplate, Spacer, Table, TableStyle
+    from app.utils.pdf_markup import Paragraph
 
     def hc(hex_color: str):
         return colors.HexColor(hex_color)
@@ -225,12 +226,12 @@ def generar_pdf_estado_cuenta(
     # ----- Cliente -----
     cli_left = Paragraph(
         f'<font size="8" color="{COLOR_TEXT_MUTED}">Cliente</font><br/>'
-        f'<font size="11" color="{COLOR_HEADER}"><b>{nombre or "-"}</b></font>',
+        f'<font size="11" color="{COLOR_HEADER}"><b>{html.escape(str(nombre or "-"))}</b></font>',
         ParagraphStyle(name="EC_CliL", leading=14),
     )
     cli_right = Paragraph(
         f'<font size="8" color="{COLOR_TEXT_MUTED}">Cédula</font><br/>'
-        f'<font size="11" color="{COLOR_HEADER}"><b>{cedula}</b></font>',
+        f'<font size="11" color="{COLOR_HEADER}"><b>{html.escape(str(cedula))}</b></font>',
         ParagraphStyle(name="EC_CliR", leading=14),
     )
     cli_tbl = Table([[cli_left, cli_right]], colWidths=[3.65 * inch, 3.7 * inch])
@@ -634,7 +635,7 @@ def generar_pdf_estado_cuenta(
                 # Col 0: identificacion
                 [
                     Paragraph(f'{_estado_icon} Préstamo <b>#{prestamo_id}</b>', _s_title),
-                    Paragraph(producto, _s_sub),
+                    Paragraph(html.escape(producto), _s_sub),
                 ],
                 # Col 1: cuotas pagadas
                 [
@@ -723,13 +724,13 @@ def generar_pdf_estado_cuenta(
                 cell_link = ParagraphStyle(name=f"EC_CL_{_pfx}_{prestamo_id}_{c.get('numero_cuota','x')}", fontSize=8, leading=10)
                 if es_pagada:
                     pagado_txt = f'<font color="#1565c0"><b>{total_aplicado:,.2f}</b></font>{_orig_lines}'
-                    estado_txt = f'<font color="#1565c0"><b>{estado_etiqueta[:18]}</b></font>'
+                    estado_txt = f'<font color="#1565c0"><b>{html.escape(estado_etiqueta[:18])}</b></font>'
                 elif es_parcial:
                     pagado_txt = f'<font color="#e64a19"><b>{total_aplicado:,.2f}</b></font> <font size="7" color="#e64a19">(parcial)</font>{_orig_lines}'
-                    estado_txt = f'<font color="#e64a19">{estado_etiqueta[:18]}</font>'
+                    estado_txt = f'<font color="#e64a19">{html.escape(estado_etiqueta[:18])}</font>'
                 else:
                     pagado_txt = f'<font color="{COLOR_TEXT_MUTED}">-</font>'
-                    estado_txt = f'<font color="{COLOR_TEXT_MUTED}">{estado_etiqueta[:18]}</font>'
+                    estado_txt = f'<font color="{COLOR_TEXT_MUTED}">{html.escape(estado_etiqueta[:18])}</font>'
 
                 rows.append([
                     str(c.get("numero_cuota", "")),
@@ -804,7 +805,7 @@ def generar_pdf_estado_cuenta(
                 else:
                     url = f"{base_url}/api/v1/cobros/pagos-reportados/{pago_id}/recibo.pdf"
                 link_cell = Paragraph(
-                    f'<a href="{url}" color="{COLOR_ACCENT}">Ver recibo</a>',
+                    f'<a href="{html.escape(str(url), quote=True)}" color="{COLOR_ACCENT}">Ver recibo</a>',
                     styles["EC_Link"],
                 )
             else:

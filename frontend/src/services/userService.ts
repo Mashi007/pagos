@@ -35,6 +35,8 @@ export interface UserUpdate {
 
   password?: string
 
+  current_password?: string
+
   is_active?: boolean
 }
 

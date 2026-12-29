@@ -2,7 +2,9 @@
 Reportes package - main router that includes all sub-routers.
 Prefix: /reportes
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+
+from app.core.deps import require_it_master
 
 from app.api.v1.endpoints.reportes.reportes_dashboard import router as router_dashboard
 from app.api.v1.endpoints.reportes.reportes_cliente import router as router_cliente
@@ -26,19 +28,20 @@ from app.api.v1.endpoints.reportes.reportes_saldos_menores import (
 )
 
 router = APIRouter()
+_SOLO_IT_MASTER = [Depends(require_it_master)]
 
-router.include_router(router_dashboard, tags=["reportes"])
+router.include_router(router_dashboard, tags=["reportes"], dependencies=_SOLO_IT_MASTER)
 router.include_router(router_cliente, tags=["reportes"])
-router.include_router(router_cartera, tags=["reportes"])
-router.include_router(router_pagos, tags=["reportes"])
-router.include_router(router_morosidad, tags=["reportes"])
-router.include_router(router_financiero, tags=["reportes"])
-router.include_router(router_asesores, tags=["reportes"])
-router.include_router(router_productos, tags=["reportes"])
-router.include_router(router_cedula, tags=["reportes"])
-router.include_router(router_contable, tags=["reportes"])
-router.include_router(router_conciliacion, tags=["reportes"])
-router.include_router(router_prestamos_fechas, tags=["reportes"])
-router.include_router(router_pagos_gmail_abcd, tags=["reportes"])
-router.include_router(router_saldos_menores, tags=["reportes"])
+router.include_router(router_cartera, tags=["reportes"], dependencies=_SOLO_IT_MASTER)
+router.include_router(router_pagos, tags=["reportes"], dependencies=_SOLO_IT_MASTER)
+router.include_router(router_morosidad, tags=["reportes"], dependencies=_SOLO_IT_MASTER)
+router.include_router(router_financiero, tags=["reportes"], dependencies=_SOLO_IT_MASTER)
+router.include_router(router_asesores, tags=["reportes"], dependencies=_SOLO_IT_MASTER)
+router.include_router(router_productos, tags=["reportes"], dependencies=_SOLO_IT_MASTER)
+router.include_router(router_cedula, tags=["reportes"], dependencies=_SOLO_IT_MASTER)
+router.include_router(router_contable, tags=["reportes"], dependencies=_SOLO_IT_MASTER)
+router.include_router(router_conciliacion, tags=["reportes"], dependencies=_SOLO_IT_MASTER)
+router.include_router(router_prestamos_fechas, tags=["reportes"], dependencies=_SOLO_IT_MASTER)
+router.include_router(router_pagos_gmail_abcd, tags=["reportes"], dependencies=_SOLO_IT_MASTER)
+router.include_router(router_saldos_menores, tags=["reportes"], dependencies=_SOLO_IT_MASTER)
 

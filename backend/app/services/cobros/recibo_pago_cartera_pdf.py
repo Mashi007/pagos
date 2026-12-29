@@ -15,6 +15,8 @@ from app.services.cobros.recibo_pdf import (
     _append_comprobante_adjunto_recibo,
     pie_pagina_recibo_centrada,
 )
+from app.utils.pdf_markup import pdf_text
+
 _LOGO_PATH = Path(__file__).resolve().parent.parent.parent.parent / "static" / "logo.png"
 
 
@@ -40,7 +42,8 @@ def generar_recibo_pago_cartera_pdf(
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import inch
-    from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Image, SimpleDocTemplate, Spacer, Table, TableStyle
+    from app.utils.pdf_markup import Paragraph
 
     _c = {
         "ink": colors.HexColor("#0f172a"),
@@ -141,37 +144,37 @@ def generar_recibo_pago_cartera_pdf(
         story.append(lt)
 
     story.append(Paragraph("COMPROBANTE DE PAGO", doc_kind_style))
-    story.append(Paragraph(f"Ref. {referencia_documento}", ref_style))
+    story.append(Paragraph(f"Ref. {pdf_text(referencia_documento)}", ref_style))
     story.append(Spacer(1, 10))
 
     info = [
         [
             Paragraph("Fecha de reporte de pago", label_style),
-            Paragraph(fecha_reporte_aprobacion_display or "-", value_style),
+            Paragraph(pdf_text(fecha_reporte_aprobacion_display or "-"), value_style),
             Paragraph("FECHA DE PAGO", label_style),
-            Paragraph(fecha_pago_display or "-", value_style),
+            Paragraph(pdf_text(fecha_pago_display or "-"), value_style),
         ],
         [
             Paragraph("TITULAR DEL CREDITO", label_style),
-            Paragraph(titular_credito or "-", value_style),
+            Paragraph(pdf_text(titular_credito or "-"), value_style),
             Paragraph("CEDULA TITULAR", label_style),
-            Paragraph(cedula_titular or "-", value_style),
+            Paragraph(pdf_text(cedula_titular or "-"), value_style),
         ],
         [
             Paragraph("CEDULA EN COMPROBANTE", label_style),
-            Paragraph(cedula_comprobante or "-", value_style),
+            Paragraph(pdf_text(cedula_comprobante or "-"), value_style),
             Paragraph("", label_style),
             Paragraph("", label_style),
         ],
         [
             Paragraph("BANCO / INSTITUCION", label_style),
-            Paragraph(banco or "-", value_style),
+            Paragraph(pdf_text(banco or "-"), value_style),
             Paragraph("NÚMERO DE DOCUMENTO", label_style),
-            Paragraph(numero_operacion or "-", value_style),
+            Paragraph(pdf_text(numero_operacion or "-"), value_style),
         ],
         [
             Paragraph("MONTO PAGADO (RECONOCIDO)", label_style),
-            Paragraph(f"<b>{monto_pagado_texto}</b>", value_style),
+            Paragraph(f"<b>{pdf_text(monto_pagado_texto)}</b>", value_style),
             Paragraph("", label_style),
             Paragraph("", label_style),
         ],

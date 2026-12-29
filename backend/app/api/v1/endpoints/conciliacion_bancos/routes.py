@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import require_admin
+from app.core.deps import require_admin, require_it_master
 from app.models.conciliacion_banco_ocr import ConciliacionBancoOcrLote
 from app.schemas.auth import UserResponse
 from app.services import conciliacion_bancos_service as svc
@@ -328,7 +328,7 @@ def decidir_masivo(
     )
 
 
-@router.get("/lotes/{lote_id}/exportar-excel")
+@router.get("/lotes/{lote_id}/exportar-excel", dependencies=[Depends(require_it_master)])
 def exportar(
     lote_id: int,
     db: Session = Depends(get_db),

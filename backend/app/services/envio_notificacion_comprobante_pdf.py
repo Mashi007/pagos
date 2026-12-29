@@ -66,7 +66,8 @@ def generar_comprobante_envio_pdf_bytes(envio: "EnvioNotificacion") -> Optional[
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import letter
         from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+        from reportlab.platypus import SimpleDocTemplate, Spacer, Table, TableStyle
+        from app.utils.pdf_markup import Paragraph
     except ImportError as e:
         logger.warning("[COMPROBANTE_PDF] reportlab no disponible: %s", e)
         return None

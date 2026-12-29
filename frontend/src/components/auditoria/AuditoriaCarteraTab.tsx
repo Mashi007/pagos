@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { SoloItMaster } from '../auth/SoloItMaster'
 
 import {
   Check,
@@ -1065,6 +1066,7 @@ export function AuditoriaCarteraTab() {
                 </SelectContent>
               </Select>
             </div>
+            <SoloItMaster>
             <Button
               type="button"
               variant="secondary"
@@ -1080,6 +1082,7 @@ export function AuditoriaCarteraTab() {
               )}
               Descargar Excel
             </Button>
+            </SoloItMaster>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1174,6 +1177,7 @@ export function AuditoriaCarteraTab() {
             ) : null}
 
             {hayAlertas && !bloqueoListaCompleta ? (
+              <SoloItMaster>
               <Button
                 variant="outline"
                 size="sm"
@@ -1187,6 +1191,7 @@ export function AuditoriaCarteraTab() {
                 )}
                 Exportar CSV
               </Button>
+              </SoloItMaster>
             ) : null}
           </div>
 

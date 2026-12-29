@@ -3,6 +3,7 @@ import { useSimpleAuth } from '../store/simpleAuthStore'
 import { User } from '../types'
 
 import { isDelegatedPathForRol } from '../config/roleRoutes'
+import { isItMasterEmail } from '../constants/staffEmails'
 import {
   canonicalRol,
   isAdminRole,
@@ -117,28 +118,11 @@ export function usePermissions() {
     return prestamoEstado === 'DRAFT'
   }
 
-  /**
+  const isItMaster = (): boolean => isAdmin() && isItMasterEmail(user?.email)
 
-
-
-
-
-   * Verifica si el usuario puede aprobar/rechazar préstamos
-
-
-
-
-
-   * - Solo ADMIN puede aprobar/rechazar
-
-
-
-
-
-   */
-
+  /** Aprobar/rechazar préstamos: solo itmaster@. */
   const canApprovePrestamo = (): boolean => {
-    return isAdmin()
+    return isItMaster()
   }
 
   /**
@@ -320,44 +304,8 @@ export function usePermissions() {
     return true // Todos pueden descargar los reportes a los que tienen acceso
   }
 
-  /**
-
-
-
-
-
-   * Verifica si el usuario puede acceder a reportes específicos por tipo
-
-
-
-
-
-   * - ADMIN: Acceso a todos
-
-
-
-
-
-   * - OPERATIVO: reportes operativos (Pagos, Pagos Gmail, Cédula, Cédulas y cuota).
-   *   Contable / Conciliación masiva siguen solo admin.
-
-   */
-
-  const canAccessReport = (reportType: string): boolean => {
-    if (isAdmin()) {
-      return true // Admin tiene acceso a todos
-    }
-
-    const allowedForOperativos = [
-      'PAGOS',
-      'PAGOS_GMAIL',
-      'CEDULA',
-      'CEDULAS_CUOTA_HOJA',
-      'SALDOS_MENORES_200',
-    ]
-
-    return allowedForOperativos.includes(reportType)
-  }
+  /** Reportes Excel: solo itmaster@. */
+  const canAccessReport = (_reportType: string): boolean => isItMaster()
 
   /**
    * Revisión manual: con la revisión cerrada (Visto / `revisado`), perfiles operativos con mutación
@@ -373,6 +321,7 @@ export function usePermissions() {
     user,
 
     isAdmin: isAdmin(),
+    isItMaster: isItMaster(),
 
     revisionManualFullEdit,
 

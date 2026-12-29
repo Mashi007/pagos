@@ -21,6 +21,7 @@ import { BASE_PATH, STAFF_LOGIN_SEARCH } from './config/env'
 import { RUTAS_REPORTE_PAGO_PUBLICO } from './constants/rutasIngresoPago'
 
 import { isAdminRole } from './utils/rol'
+import { isItMasterEmail } from './constants/staffEmails'
 import {
   defaultHomePathForRol,
   isDelegatedPathForRol,
@@ -191,10 +192,10 @@ const NotFound = () => (
   </div>
 )
 
-/** Centro de Reportes Excel: solo administradores; el resto va a Evidencias. */
+/** Centro de Reportes Excel: solo itmaster@; el resto va a Evidencias. */
 function ReportesIndexRoute() {
   const { user } = useSimpleAuth()
-  if (isAdminRole(user?.rol)) {
+  if (isAdminRole(user?.rol) && isItMasterEmail(user?.email)) {
     return <Reportes />
   }
   return <Navigate to="/reportes/evidencias" replace />

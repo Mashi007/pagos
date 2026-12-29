@@ -303,7 +303,8 @@ def _generar_excel_cartera(data: dict) -> bytes:
 
 def _generar_pdf_cartera(data: dict) -> bytes:
     from reportlab.lib.pagesizes import letter
-    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Spacer
+    from app.utils.pdf_markup import Paragraph, pdf_text
     from reportlab.lib.styles import getSampleStyleSheet
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=letter)
@@ -997,8 +998,8 @@ def _generar_pdf_cuentas_por_cobrar(data: dict) -> bytes:
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import inch
     from reportlab.pdfgen import canvas as pdf_canvas
+    from app.utils.pdf_markup import Paragraph, pdf_text
     from reportlab.platypus import (
-        Paragraph,
         SimpleDocTemplate,
         Spacer,
         Table,
@@ -1414,8 +1415,8 @@ def _generar_pdf_cuentas_por_cobrar(data: dict) -> bytes:
         nombre = (it.get("nombres") or "")[:42]
         rows.append(
             [
-                Paragraph(str(it.get("cedula", "")), cell_style),
-                Paragraph(nombre, cell_style),
+                Paragraph(pdf_text(it.get("cedula", "")), cell_style),
+                Paragraph(pdf_text(nombre), cell_style),
                 str(it.get("cuotas_f1", 0)),
                 f"${it.get('monto_f1', 0):,.2f}",
                 str(it.get("cuotas_f2", 0)),
@@ -2102,8 +2103,8 @@ def _generar_pdf_impagas_cedula(data: dict) -> bytes:
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import inch
     from reportlab.pdfgen import canvas as pdf_canvas
+    from app.utils.pdf_markup import Paragraph, pdf_text
     from reportlab.platypus import (
-        Paragraph,
         SimpleDocTemplate,
         Spacer,
         Table,
@@ -2275,7 +2276,7 @@ def _generar_pdf_impagas_cedula(data: dict) -> bytes:
         return buf.getvalue()
 
     def _cel_cuota(v):
-        return Paragraph("" if v == "" else str(v), cell_style)
+        return Paragraph("" if v == "" else pdf_text(v), cell_style)
 
     def _cel_monto(v):
         if v == "" or v is None:
@@ -2307,7 +2308,7 @@ def _generar_pdf_impagas_cedula(data: dict) -> bytes:
         for idx, valor in enumerate(raw):
             constructor = constructores[idx % campos]
             if constructor is None:
-                fila.append(Paragraph(str(valor or ""), cell_style))
+                fila.append(Paragraph(pdf_text(valor or ""), cell_style))
             else:
                 fila.append(constructor(valor))
         rows.append(fila)

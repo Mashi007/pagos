@@ -30,7 +30,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal, get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_it_master
 from app.core.documento import compose_numero_documento_almacenado, normalize_documento
 from app.models.cliente import Cliente
 from app.models.pago_con_error import PagoConError
@@ -1086,7 +1086,7 @@ _GMAIL_EXCEL_EXPORT_DEPRECATED = (
 )
 
 
-@router.get("/download-excel")
+@router.get("/download-excel", dependencies=[Depends(require_it_master)])
 def download_excel(
     fecha: Optional[str] = None,
     solo_duplicados_documento: Annotated[
@@ -1109,7 +1109,7 @@ def download_excel(
 
 
 
-@router.get("/download-excel-temporal")
+@router.get("/download-excel-temporal", dependencies=[Depends(require_it_master)])
 def download_excel_temporal(
     solo_duplicados_documento: Annotated[
         bool,

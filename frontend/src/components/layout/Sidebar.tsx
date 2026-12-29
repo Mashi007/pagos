@@ -447,6 +447,7 @@ export function Sidebar({ isOpen, onClose, onToggle }: SidebarProps) {
           href: '/reportes',
           icon: Download,
           adminOnly: true,
+          itMasterOnly: true,
         },
         {
           title: 'Evidencias',

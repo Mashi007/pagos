@@ -66,6 +66,7 @@ from app.core.database import get_db
 
 from app.core.config import settings
 
+from app.core.deps import require_it_master
 from app.core.deps import (
     ComprobanteImagenReader,
     get_comprobante_imagen_reader,
@@ -274,7 +275,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
 
-@router.get("/export/excel/pagos-sin-aplicar-cuotas")
+@router.get("/export/excel/pagos-sin-aplicar-cuotas", dependencies=[Depends(require_it_master)])
 
 def export_excel_pagos_sin_aplicar_cuotas(
 

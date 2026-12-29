@@ -40,7 +40,8 @@ from app.core.config import settings
 
 from app.core.database import get_db
 
-from app.core.deps import get_current_user, require_admin
+from app.core.deps import get_current_user, require_admin, require_it_master
+from app.services.prestamos.permisos_it_master import assert_cambios_prestamo_permitidos
 
 from app.schemas.auth import UserResponse
 
@@ -3189,7 +3190,8 @@ def _generar_pdf_amortizacion(cuotas: list, prestamo: Prestamo) -> bytes:
 
     from reportlab.lib.pagesizes import letter
 
-    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Spacer
+    from app.utils.pdf_markup import Paragraph, pdf_text
 
     from reportlab.lib.styles import getSampleStyleSheet
 
@@ -3207,9 +3209,9 @@ def _generar_pdf_amortizacion(cuotas: list, prestamo: Prestamo) -> bytes:
 
     story.append(Paragraph("Tabla de Amortización", styles["Title"]))
 
-    story.append(Paragraph(f"Cliente: {prestamo.nombres}", styles["Normal"]))
+    story.append(Paragraph(f"Cliente: {pdf_text(prestamo.nombres)}", styles["Normal"]))
 
-    story.append(Paragraph(f"Cédula: {prestamo.cedula}", styles["Normal"]))
+    story.append(Paragraph(f"Cédula: {pdf_text(prestamo.cedula)}", styles["Normal"]))
 
     story.append(Paragraph(f"Préstamo #{prestamo.id}", styles["Normal"]))
 
@@ -3774,7 +3776,7 @@ def aplicar_condiciones_aprobacion(
     prestamo_id: int,
     payload: AplicarCondicionesBody,
     db: Session = Depends(get_db),
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: UserResponse = Depends(require_it_master),
 ):
 
     """Aplica condiciones de aprobación: actualiza préstamo y opcionalmente genera cuotas."""
@@ -3928,6 +3930,8 @@ def evaluar_riesgo(
 
     if payload.estado is not None:
 
+        assert_cambios_prestamo_permitidos(current_user, p, estado=payload.estado)
+
         p.estado = payload.estado.strip().upper()
 
     db.commit()
@@ -3972,7 +3976,7 @@ def marcar_revision(
 
 
 
-@router.post("/{prestamo_id}/asignar-fecha-aprobacion", response_model=dict)
+@router.post("/{prestamo_id}/asignar-fecha-aprobacion", response_model=dict, dependencies=[Depends(require_it_master)])
 
 def asignar_fecha_aprobacion(prestamo_id: int, payload: AsignarFechaAprobacionBody, db: Session = Depends(get_db)):
 
@@ -4060,7 +4064,7 @@ def aprobar_manual(
 
     db: Session = Depends(get_db),
 
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: UserResponse = Depends(require_it_master),
 
 ):
 
@@ -4272,7 +4276,7 @@ def rechazar_prestamo(
 
     db: Session = Depends(get_db),
 
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: UserResponse = Depends(require_it_master),
 
 ):
 
@@ -5021,7 +5025,7 @@ def crear_prestamo_servicio_interno(
 def create_prestamo(
     payload: PrestamoCreate,
     db: Session = Depends(get_db),
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: UserResponse = Depends(require_it_master),
 ):
     """Crea un préstamo en BD. Valida que cliente_id exista. cedula/nombres se toman del Cliente.
 
@@ -5084,6 +5088,14 @@ def update_prestamo(
                     "pueden modificarlo."
                 ),
             )
+
+    assert_cambios_prestamo_permitidos(
+        current_user,
+        row,
+        estado=payload.estado,
+        cliente_id=payload.cliente_id,
+        total_financiamiento=payload.total_financiamiento,
+    )
 
     if payload.cliente_id is not None:
 
@@ -5547,7 +5559,7 @@ async def upload_prestamos_excel(
 
     db: Session = Depends(get_db),
 
-    current_user = Depends(get_current_user),
+    current_user = Depends(require_it_master),
 
 ):
 

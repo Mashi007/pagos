@@ -419,7 +419,6 @@ export function PrestamosList() {
     canEditPrestamo,
     canDeletePrestamo,
     canApprovePrestamo,
-    canViewEvaluacionRiesgo,
   } = usePermissions()
 
   const { data: concesionarios = [] } = useConcesionariosActivos()
@@ -826,6 +825,7 @@ export function PrestamosList() {
               </Button>
             ) : null}
 
+            {canApprovePrestamo() && (
             <div className="group relative">
               <Button
                 size="lg"
@@ -870,6 +870,7 @@ export function PrestamosList() {
                 </button>
               </div>
             </div>
+            )}
           </div>
         }
       />
@@ -1700,7 +1701,7 @@ export function PrestamosList() {
 
                               {/* Aprobar préstamo (riesgo manual) */}
 
-                              {canViewEvaluacionRiesgo() &&
+                              {canApprovePrestamo() &&
                                 (prestamo.estado === 'DRAFT' ||
                                   prestamo.estado === 'EN_REVISION') && (
                                   <Button

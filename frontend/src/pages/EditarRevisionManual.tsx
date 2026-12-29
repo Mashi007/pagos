@@ -266,6 +266,7 @@ export function EditarRevisionManual() {
   const [clienteData, setClienteData] = useState<Partial<ClienteData>>({})
 
   const [prestamoData, setPrestamoData] = useState<Partial<PrestamoData>>({})
+  const [estadoPrestamoOriginal, setEstadoPrestamoOriginal] = useState('')
 
   const [cuotasData, setCuotasData] = useState<Partial<CuotaData>[]>([])
 
@@ -627,6 +628,7 @@ export function EditarRevisionManual() {
         })
 
         setPrestamoData(data.prestamo)
+        setEstadoPrestamoOriginal(data.prestamo?.estado || '')
 
         const faOrig = data.prestamo?.fecha_aprobacion
         setFechaAprobacionOriginal(
@@ -911,6 +913,7 @@ export function EditarRevisionManual() {
         await revisionManualService.getDetallePrestamoRevision(pidNum)
       if (datos?.prestamo) {
         setPrestamoData(datos.prestamo)
+        setEstadoPrestamoOriginal(datos.prestamo.estado || '')
         const faG = formatDateForInput(datos.prestamo.fecha_aprobacion)
         if (faG) setFechaAprobacionOriginal(faG)
       }
@@ -1883,6 +1886,7 @@ export function EditarRevisionManual() {
       const datos = await revisionManualService.getDetallePrestamoRevision(pid)
       if (datos?.prestamo) {
         setPrestamoData(datos.prestamo)
+        setEstadoPrestamoOriginal(datos.prestamo.estado || '')
         const faGuardada = formatDateForInput(datos.prestamo.fecha_aprobacion)
         if (faGuardada) setFechaAprobacionOriginal(faGuardada)
       } else {
@@ -2970,6 +2974,7 @@ export function EditarRevisionManual() {
             {/* Préstamo */}
 
             <PrestamoRevisionCard
+              estadoOriginal={estadoPrestamoOriginal}
               prestamoData={prestamoData}
               setPrestamoData={setPrestamoData}
               setCuotasData={setCuotasData}

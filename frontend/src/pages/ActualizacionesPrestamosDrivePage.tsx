@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { SoloItMaster } from '../components/auth/SoloItMaster'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react'
 
 import { ModulePageHeader } from '../components/ui/ModulePageHeader'
+import { usePermissions } from '../hooks/usePermissions'
 import { Button } from '../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Input } from '../components/ui/input'
@@ -462,6 +464,7 @@ function AccionesPorFilaCandidatoDrive({
   onEliminarFila: (filaId: number, sheetRowNumber: number) => void
   onEditarFila: (fila: PrestamoCandidatoDriveFila) => void
 }) {
+  const { isItMaster } = usePermissions()
   const iconBtn =
     'h-8 w-8 shrink-0 rounded-md border border-input bg-background p-0 hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50'
   const sr = fila.sheet_row_number
@@ -476,6 +479,8 @@ function AccionesPorFilaCandidatoDrive({
 
   return (
     <div className="flex min-w-0 flex-nowrap items-center justify-center gap-0.5 sm:gap-1">
+      {isItMaster && (
+      <>
       <Button
         type="button"
         variant="outline"
@@ -508,6 +513,8 @@ function AccionesPorFilaCandidatoDrive({
           aria-hidden
         />
       </Button>
+      </>
+      )}
       <Button
         type="button"
         variant="outline"
@@ -574,6 +581,7 @@ function formatAuditoriaFilas(aud: unknown): string {
 }
 
 export default function ActualizacionesPrestamosDrivePage() {
+  const { isItMaster } = usePermissions()
   const qc = useQueryClient()
   const [cedulaInput, setCedulaInput] = useState('')
   const [cedulaDebounced, setCedulaDebounced] = useState('')
@@ -1205,6 +1213,7 @@ export default function ActualizacionesPrestamosDrivePage() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap gap-2 rounded-lg border border-border bg-muted/30 p-3">
+            {isItMaster && (
             <Button
               type="button"
               size="sm"
@@ -1224,6 +1233,7 @@ export default function ActualizacionesPrestamosDrivePage() {
               />
               Guardar préstamos validados
             </Button>
+            )}
             <Button
               type="button"
               size="sm"
@@ -1264,6 +1274,7 @@ export default function ActualizacionesPrestamosDrivePage() {
               />
               Refrescar lista
             </Button>
+            <SoloItMaster>
             <Button
               type="button"
               variant="outline"
@@ -1275,6 +1286,7 @@ export default function ActualizacionesPrestamosDrivePage() {
               <Download className="mr-2 h-4 w-4" aria-hidden />
               Exportar CSV
             </Button>
+            </SoloItMaster>
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">

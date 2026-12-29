@@ -10,6 +10,7 @@ import {
 } from 'react'
 
 import { useQueryClient } from '@tanstack/react-query'
+import { SoloItMaster } from '../components/auth/SoloItMaster'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { REVISION_MANUAL_MODULE_ENABLED } from '../config/revisionManualModule'
@@ -2672,6 +2673,7 @@ function FiniquitoGestionPageInner() {
                   )}
                 </Button>
               ) : null}
+              <SoloItMaster>
               <Button
                 type="button"
                 size="sm"
@@ -2691,6 +2693,7 @@ function FiniquitoGestionPageInner() {
                 )}
                 Descargar Excel
               </Button>
+              </SoloItMaster>
             </div>
           </div>
           <div className="border-b border-violet-200/70 bg-violet-50/40 px-4 py-3 sm:px-5">

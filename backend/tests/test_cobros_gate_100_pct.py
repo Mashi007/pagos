@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Gate Cobros 100%: Gemini true + cero obs + monto < 600."""
+"""Gate Cobros 100%: Gemini true + cero obs + monto < 300."""
 
 import os
 import sys
@@ -59,17 +59,17 @@ def test_gemini_true_obs_vacia_monto_bajo_cumple():
     ) == []
 
 
-def test_gemini_true_monto_600_falla():
+def test_gemini_true_monto_300_falla():
     assert (
         validadores._item_falla_validadores_cola_manual(
-            _item(gemini="true", obs="", monto=600)
+            _item(gemini="true", obs="", monto=300)
         )
         is True
     )
     motivos = validadores.motivos_falla_validadores_cola_manual(
-        _item(gemini="true", obs="", monto=600)
+        _item(gemini="true", obs="", monto=300)
     )
-    assert any("600" in m for m in motivos)
+    assert any("300" in m for m in motivos)
 
 
 def test_gemini_true_no_clientes_falla():

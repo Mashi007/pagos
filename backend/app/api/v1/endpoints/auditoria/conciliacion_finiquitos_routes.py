@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import require_admin
+from app.core.deps import require_admin, require_it_master
 from app.schemas.auth import UserResponse
 from app.services.auditoria_conciliacion_finiquitos_service import (
     comparar_cedulas_archivo_vs_sistema,
@@ -71,7 +71,7 @@ async def comparar_excel_finiquitos(
     return comparar_cedulas_archivo_vs_sistema(db, content)
 
 
-@router.post("/comparar/exportar-excel")
+@router.post("/comparar/exportar-excel", dependencies=[Depends(require_it_master)])
 async def comparar_y_exportar_excel(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
