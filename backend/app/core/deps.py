@@ -15,6 +15,7 @@ from sqlalchemy import func as sa_func
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.core import staff_session_schedule
 from app.core.database import get_db
 from app.core.env_admin_auth import is_configured_env_admin_email
 from app.core.it_master_access import is_it_master_email
@@ -68,8 +69,8 @@ def invalidate_auth_user_cache(email: Optional[str] = None) -> None:
             _auth_user_cache.clear()
 
 
-def _ensure_session_active(state: SessionState, payload: dict) -> None:
-    if not state.allows(payload):
+def _ensure_session_active(state: SessionState, payload: dict, rol: Optional[str] = None) -> None:
+    if not state.allows(payload) or not staff_session_schedule.sesion_vigente(payload, rol):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Sesión cerrada o revocada. Inicie sesión de nuevo.",
@@ -118,7 +119,7 @@ def staff_user_from_access_token_payload(db: Session, payload: dict) -> UserResp
     cached = _auth_user_cache_get(email)
     if cached is not None:
         user, state = cached
-        _ensure_session_active(state, payload)
+        _ensure_session_active(state, payload, user.rol)
         return user
     try:
         u = db.query(User).filter(sa_func.lower(User.email) == email).first()
@@ -140,7 +141,7 @@ def staff_user_from_access_token_payload(db: Session, payload: dict) -> UserResp
             detail="Servicio no disponible. Reintente en unos segundos.",
         )
     _auth_user_cache_set(email, result, state)
-    _ensure_session_active(state, payload)
+    _ensure_session_active(state, payload, result.rol)
     return result
 
 

@@ -6,7 +6,7 @@ import logging
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Optional, Union
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -19,6 +19,8 @@ from app.core.deps import invalidate_auth_user_cache, staff_user_from_access_tok
 from app.core.env_admin_auth import is_configured_env_admin_email
 from app.core.email import send_email
 from app.core.email_config_holder import get_tickets_notify_emails
+from app.core import staff_login_code, staff_session_schedule
+from app.core.email import mask_email_for_log
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -38,7 +40,10 @@ from app.models.user import User
 from app.schemas.auth import (
     LogoutRequest,
     ForgotPasswordRequest,
+    LoginChallengeResponse,
     LoginRequest,
+    LoginResendRequest,
+    LoginVerifyRequest,
     LoginResponse,
     RefreshRequest,
     UserResponse,
@@ -81,12 +86,74 @@ def _login_failed(email: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciales incorrectas")
 
 
-def _issue_tokens(db: Session, email: str, owner: str, remember: bool, sid: Optional[str] = None) -> tuple[str, str]:
+def _access_seconds(cierre: Optional[int]) -> int:
+    return staff_session_schedule.limitar_expiracion(settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60, cierre)
+
+
+def _issue_tokens(
+    db: Session,
+    email: str,
+    owner: str,
+    remember: bool,
+    sid: Optional[str] = None,
+    cierre: Optional[int] = None,
+) -> tuple[str, str]:
     claims = new_claims(db, owner, sid)
-    access = create_access_token(subject=email, extra={"email": email, **claims})
     refresh_days = settings.REMEMBER_ME_REFRESH_TOKEN_EXPIRE_DAYS if remember else None
-    refresh_tok = create_refresh_token(subject=email, expire_days=refresh_days, extra={**claims, "rm": remember})
+    access_extra = {"email": email, **claims}
+    refresh_extra = {**claims, "rm": remember}
+    if staff_session_schedule.activo():
+        cierre = cierre or staff_session_schedule.proximo_cierre()
+        now = int(time.time())
+        access_extra.update({
+            staff_session_schedule.CLAIM_CIERRE: cierre,
+            "exp": min(cierre, now + settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60),
+        })
+        refresh_extra.update({
+            staff_session_schedule.CLAIM_CIERRE: cierre,
+            "exp": min(cierre, now + (refresh_days or settings.REFRESH_TOKEN_EXPIRE_DAYS) * 86400),
+        })
+    access = create_access_token(subject=email, extra=access_extra)
+    refresh_tok = create_refresh_token(subject=email, expire_days=refresh_days, extra=refresh_extra)
     return access, refresh_tok
+
+
+def _completar_login(db: Session, user: UserResponse, owner: str, remember: bool, u: Optional[User]) -> LoginResponse:
+    staff_session_schedule.assert_puede_ingresar(user.rol)
+    if u is not None:
+        u.last_login = datetime.utcnow()
+        db.commit()
+        db.refresh(u)
+        user = user_to_response(u)
+    cierre = staff_session_schedule.proximo_cierre() if staff_session_schedule.activo() else None
+    access_token, refresh_token = _issue_tokens(db, user.email, owner, remember, cierre=cierre)
+    return LoginResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        token_type="bearer",
+        expires_in=_access_seconds(cierre),
+        user=user,
+    )
+
+
+def _respuesta_desafio(desafio: str, email: str) -> LoginChallengeResponse:
+    return LoginChallengeResponse(
+        desafio=desafio,
+        correo=mask_email_for_log(email),
+        codigo_expira_en=staff_login_code.CODIGO_TTL_SEC,
+        reenviar_en=staff_login_code.REENVIO_ESPERA_SEC,
+    )
+
+
+def _tras_credenciales(
+    db: Session, user: UserResponse, owner: str, remember: bool, u: Optional[User]
+) -> Union[LoginResponse, LoginChallengeResponse]:
+    staff_session_schedule.assert_puede_ingresar(user.rol)
+    if not settings.AUTH_2FA_EMAIL_ENABLED:
+        return _completar_login(db, user, owner, remember, u)
+    version = load_state(db, owner).version
+    desafio = staff_login_code.crear_desafio(db, owner, user.email, version, remember)
+    return _respuesta_desafio(desafio, user.email)
 
 
 @router.get("/status")
@@ -191,7 +258,7 @@ def _check_forgot_rate_limit(ip: str) -> None:
     attempts.append(now)
 
 
-@router.post("/login", response_model=LoginResponse)
+@router.post("/login", response_model=Union[LoginResponse, LoginChallengeResponse])
 def login(credentials: LoginRequest, request: Request, db: Session = Depends(get_db)):
     """Login con email y contraseña. Primero busca usuario en BD; si no existe, usa admin desde env."""
     client_ip = _get_client_ip(request)
@@ -202,7 +269,6 @@ def login(credentials: LoginRequest, request: Request, db: Session = Depends(get
     _check_account_lock(email)
 
     remember = bool(credentials.remember)
-    expires_in_seconds = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
 
     # 1) Buscar usuario en BD
     u = db.query(User).filter(User.email == email).first()
@@ -211,18 +277,7 @@ def login(credentials: LoginRequest, request: Request, db: Session = Depends(get
             raise _login_failed(email)
         _LOGIN_ATTEMPTS[client_ip] = []
         _LOGIN_FAILURES_BY_EMAIL.pop(email, None)
-        u.last_login = datetime.utcnow()
-        db.commit()
-        db.refresh(u)
-        user = user_to_response(u)
-        access_token, refresh_token = _issue_tokens(db, user.email, owner_for_user(u), remember)
-        return LoginResponse(
-            access_token=access_token,
-            refresh_token=refresh_token,
-            token_type="bearer",
-            expires_in=expires_in_seconds,
-            user=user,
-        )
+        return _tras_credenciales(db, user_to_response(u), owner_for_user(u), remember, u)
 
     # 2) Fallback: admin desde env
     if not settings.ADMIN_EMAIL or not settings.ADMIN_PASSWORD:
@@ -236,15 +291,45 @@ def login(credentials: LoginRequest, request: Request, db: Session = Depends(get
         raise _login_failed(email)
     _LOGIN_ATTEMPTS[client_ip] = []
     _LOGIN_FAILURES_BY_EMAIL.pop(email, None)
-    user = _fake_user(settings.ADMIN_EMAIL)
-    access_token, refresh_token = _issue_tokens(db, user.email, ENV_ADMIN_OWNER, remember)
-    return LoginResponse(
-        access_token=access_token,
-        refresh_token=refresh_token,
-        token_type="bearer",
-        expires_in=expires_in_seconds,
-        user=user,
-    )
+    return _tras_credenciales(db, _fake_user(settings.ADMIN_EMAIL), ENV_ADMIN_OWNER, remember, None)
+
+
+@router.post("/login/verificar", response_model=LoginResponse)
+def verificar_codigo_login(body: LoginVerifyRequest, request: Request, db: Session = Depends(get_db)):
+    """Segundo paso del login: valida el código enviado por correo y abre la sesión."""
+    email = staff_login_code.email_de_desafio(db, body.desafio)
+    if email:
+        request.state.login_email = email
+        _check_account_lock(email)
+    try:
+        datos = staff_login_code.verificar_desafio(db, body.desafio, body.codigo)
+    except HTTPException:
+        if email:
+            _LOGIN_FAILURES_BY_EMAIL[email].append(time.time())
+        raise
+    email, owner = datos["email"], datos["owner"]
+    if load_state(db, owner).version != datos["tv"]:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="El código venció. Vuelva a iniciar sesión.")
+    u = db.query(User).filter(User.email == email).first()
+    if u is not None and u.is_active and owner_for_user(u) == owner:
+        user = user_to_response(u)
+    elif u is None and owner == ENV_ADMIN_OWNER and is_configured_env_admin_email(email):
+        user = _fake_user(email)
+    else:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Usuario no encontrado o inactivo")
+    _LOGIN_FAILURES_BY_EMAIL.pop(email, None)
+    return _completar_login(db, user, owner, datos["rm"], u)
+
+
+@router.post("/login/reenviar", response_model=LoginChallengeResponse)
+def reenviar_codigo_login(body: LoginResendRequest, request: Request, db: Session = Depends(get_db)):
+    """Envía un código nuevo para un login pendiente."""
+    email = staff_login_code.email_de_desafio(db, body.desafio)
+    if email:
+        request.state.login_email = email
+        _check_account_lock(email)
+    desafio, email = staff_login_code.reenviar_desafio(db, body.desafio)
+    return _respuesta_desafio(desafio, email)
 
 
 @router.post("/logout")
@@ -303,19 +388,20 @@ def refresh(body: RefreshRequest, db: Session = Depends(get_db)):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token de refresco invalido o usuario inexistente",
         )
-    if not load_state(db, owner).allows(payload):
+    if not load_state(db, owner).allows(payload) or not staff_session_schedule.sesion_vigente(payload, user.rol):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Sesión cerrada o revocada. Inicie sesión de nuevo.",
         )
+    cierre = payload.get(staff_session_schedule.CLAIM_CIERRE) if staff_session_schedule.activo() else None
     access_token, new_refresh = _issue_tokens(
-        db, user.email, owner, bool(payload.get("rm")), payload.get("sid")
+        db, user.email, owner, bool(payload.get("rm")), payload.get("sid"), cierre=cierre
     )
     return {
         "access_token": access_token,
         "refresh_token": new_refresh,
         "token_type": "bearer",
-        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        "expires_in": _access_seconds(cierre),
         "user": user,
     }
 

@@ -41,7 +41,9 @@ import { useSimpleAuth } from '../../store/simpleAuthStore'
 
 import { getErrorMessage, isAxiosError } from '../../types/errors'
 
-import { authService } from '../../services/authService'
+import { authService, type LoginChallenge } from '../../services/authService'
+
+import { LoginCodeForm } from './LoginCodeForm'
 
 // Constantes de configuración
 
@@ -99,6 +101,10 @@ export function LoginForm() {
 
   const [forgotError, setForgotError] = useState<string | null>(null)
 
+  const [challenge, setChallenge] = useState<LoginChallenge | null>(null)
+
+  const [rememberSession, setRememberSession] = useState(false)
+
   const { login, isLoading, error, clearError } = useSimpleAuth()
 
   const navigate = useNavigate()
@@ -119,6 +125,8 @@ export function LoginForm() {
     formState: { errors },
 
     setError,
+
+    resetField,
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
 
@@ -145,7 +153,14 @@ export function LoginForm() {
         remember: data.remember === true,
       }
 
-      await login(loginData)
+      const pending = await login(loginData)
+
+      if (pending) {
+        setRememberSession(loginData.remember)
+        setChallenge(pending)
+        resetField('password')
+        return
+      }
 
       navigate(from, { replace: true })
     } catch (error: unknown) {
@@ -195,9 +210,13 @@ export function LoginForm() {
           message: errorMessage,
         })
       } else if (error.response?.status === 429) {
+        const detail = (error.response.data as { detail?: unknown } | undefined)
+          ?.detail
         setError('root', {
           message:
-            'Demasiados intentos de inicio de sesión. Espere un minuto e intente de nuevo.',
+            typeof detail === 'string'
+              ? detail
+              : 'Demasiados intentos de inicio de sesión. Espere un minuto e intente de nuevo.',
         })
       } else {
         // Extraer mensaje del backend para otros errores
@@ -260,7 +279,9 @@ export function LoginForm() {
               </CardDescription>
 
               <CardDescription className="mt-1 text-center text-sm text-gray-500">
-                Ingrese sus credenciales para acceder
+                {challenge
+                  ? 'Ingrese el código enviado a su correo'
+                  : 'Ingrese sus credenciales para acceder'}
               </CardDescription>
             </div>
           </CardHeader>
@@ -280,101 +301,113 @@ export function LoginForm() {
               </motion.div>
             )}
 
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-              <div className="space-y-4">
-                <Input
-                  {...register('email')}
-                  type="email"
-                  label="Correo electrónico"
-                  placeholder="usuario@empresa.com"
-                  leftIcon={<Mail className="h-4 w-4" />}
-                  error={errors.email?.message}
-                  autoComplete="email"
-                  autoFocus
-                />
+            {challenge ? (
+              <LoginCodeForm
+                challenge={challenge}
+                remember={rememberSession}
+                onVerified={() => navigate(from, { replace: true })}
+                onBack={() => {
+                  clearError()
+                  setChallenge(null)
+                }}
+              />
+            ) : (
+              <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+                <div className="space-y-4">
+                  <Input
+                    {...register('email')}
+                    type="email"
+                    label="Correo electrónico"
+                    placeholder="usuario@empresa.com"
+                    leftIcon={<Mail className="h-4 w-4" />}
+                    error={errors.email?.message}
+                    autoComplete="email"
+                    autoFocus
+                  />
 
-                <Input
-                  {...register('password')}
-                  type={showPassword ? 'text' : 'password'}
-                  label="Contraseña"
-                  placeholder="••••••••"
-                  leftIcon={<Lock className="h-4 w-4" />}
-                  rightIcon={
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="transition-colors hover:text-primary"
-                    >
-                      {showPassword ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
-                  }
-                  error={errors.password?.message}
-                  autoComplete="current-password"
-                />
-              </div>
+                  <Input
+                    {...register('password')}
+                    type={showPassword ? 'text' : 'password'}
+                    label="Contraseña"
+                    placeholder="••••••••"
+                    leftIcon={<Lock className="h-4 w-4" />}
+                    rightIcon={
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="transition-colors hover:text-primary"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    }
+                    error={errors.password?.message}
+                    autoComplete="current-password"
+                  />
+                </div>
 
-              <div className="flex items-center justify-between">
-                <Controller
-                  name="remember"
-                  control={control}
-                  render={({ field }) => (
-                    <label className="flex cursor-pointer items-center space-x-2">
-                      <input
-                        type="checkbox"
-                        checked={field.value === true}
-                        onChange={e => field.onChange(e.target.checked)}
-                        onBlur={field.onBlur}
-                        ref={field.ref}
-                        className="rounded border-gray-300 text-primary focus:ring-primary"
-                        aria-checked={field.value === true}
-                      />
+                <div className="flex items-center justify-between">
+                  <Controller
+                    name="remember"
+                    control={control}
+                    render={({ field }) => (
+                      <label className="flex cursor-pointer items-center space-x-2">
+                        <input
+                          type="checkbox"
+                          checked={field.value === true}
+                          onChange={e => field.onChange(e.target.checked)}
+                          onBlur={field.onBlur}
+                          ref={field.ref}
+                          className="rounded border-gray-300 text-primary focus:ring-primary"
+                          aria-checked={field.value === true}
+                        />
 
-                      <span className="text-sm text-muted-foreground">
-                        Recordarme
-                      </span>
-                    </label>
-                  )}
-                />
+                        <span className="text-sm text-muted-foreground">
+                          Recordarme
+                        </span>
+                      </label>
+                    )}
+                  />
 
-                <button
-                  type="button"
-                  className="text-sm text-primary hover:underline"
-                  onClick={() => {
-                    setForgotOpen(true)
+                  <button
+                    type="button"
+                    className="text-sm text-primary hover:underline"
+                    onClick={() => {
+                      setForgotOpen(true)
 
-                    setForgotSuccess(false)
+                      setForgotSuccess(false)
 
-                    setForgotError(null)
+                      setForgotError(null)
 
-                    setForgotEmail('')
-                  }}
+                      setForgotEmail('')
+                    }}
+                  >
+                    ¿Olvidó su contraseña?
+                  </button>
+                </div>
+
+                {errors.root?.message && (
+                  <p
+                    className="text-center text-sm font-medium text-red-600"
+                    role="alert"
+                  >
+                    {errors.root.message}
+                  </p>
+                )}
+
+                <Button
+                  type="submit"
+                  className="h-12 w-full text-base font-semibold"
+                  loading={isLoading}
+                  disabled={isLoading}
                 >
-                  ¿Olvidó su contraseña?
-                </button>
-              </div>
-
-              {errors.root?.message && (
-                <p
-                  className="text-center text-sm font-medium text-red-600"
-                  role="alert"
-                >
-                  {errors.root.message}
-                </p>
-              )}
-
-              <Button
-                type="submit"
-                className="h-12 w-full text-base font-semibold"
-                loading={isLoading}
-                disabled={isLoading}
-              >
-                {isLoading ? 'Iniciando sesión...' : 'Iniciar Sesión'}
-              </Button>
-            </form>
+                  {isLoading ? 'Iniciando sesión...' : 'Iniciar Sesión'}
+                </Button>
+              </form>
+            )}
 
             {/* Modal Olvidó su contraseña: envía notificación a notificaciones@rapicreditca.com */}
 

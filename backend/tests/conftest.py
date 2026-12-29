@@ -65,3 +65,14 @@ def _ensure_finiquito_historial_nota() -> None:
             conn.commit()
     except Exception:
         pass
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _login_sin_codigo_ni_horario():
+    """Las pruebas generales inician sesión directo; test_login_codigo_cierre activa ambos controles."""
+    from app.core.config import settings
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(settings, "AUTH_2FA_EMAIL_ENABLED", False)
+        mp.setattr(settings, "AUTH_CIERRE_DIARIO_ENABLED", False)
+        yield

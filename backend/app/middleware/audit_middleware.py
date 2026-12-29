@@ -120,6 +120,8 @@ def _persist_auditoria_row(
         usuario_id, usuario_email = _resolve_usuario(request, db)
         # Login no trae Bearer: email del body es el distintivo
         login_email = email_from_login_body(body_data) if "/auth/login" in pl else None
+        if not login_email and "/auth/login/" in pl:
+            login_email = getattr(request.state, "login_email", None)
         if login_email:
             usuario_email = login_email
             u = (

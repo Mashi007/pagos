@@ -24,7 +24,12 @@ import { create } from 'zustand'
 
 import { User, LoginForm } from '../types'
 
-import { authService } from '../services/authService'
+import {
+  authService,
+  isLoginChallenge,
+  type LoginChallenge,
+  type LoginResponse,
+} from '../services/authService'
 
 import toast from 'react-hot-toast'
 
@@ -47,7 +52,13 @@ interface SimpleAuthState {
 
   error: string | null
 
-  login: (credentials: LoginForm) => Promise<void>
+  login: (credentials: LoginForm) => Promise<LoginChallenge | null>
+
+  verifyLoginCode: (
+    desafio: string,
+    codigo: string,
+    remember?: boolean
+  ) => Promise<void>
 
   logout: () => void
 
@@ -193,6 +204,60 @@ const verifyStoredSessionWithUiCap = async (
   ])
 }
 
+const runLogin = async (
+  set: (partial: Partial<SimpleAuthState>) => void,
+  request: () => Promise<LoginResponse | LoginChallenge>
+): Promise<LoginChallenge | null> => {
+  set({ isLoading: true, error: null })
+
+  try {
+    const response = await request()
+
+    if (isLoginChallenge(response)) {
+      set({ isLoading: false, error: null })
+      return response
+    }
+
+    // El authService ya guarda los datos de forma segura
+    set({
+      user: response.user,
+      isAuthenticated: true,
+      isLoading: false,
+      error: null,
+    })
+
+    toast.success(`¡Bienvenido, ${response.user.nombre}!`)
+    return null
+  } catch (error: any) {
+    // Extraer mensaje de error del backend (puede estar en detail o message)
+    let errorMessage = 'Error al iniciar sesión'
+
+    if (error.response?.data) {
+      // El backend FastAPI devuelve 'detail' para errores HTTP
+      errorMessage =
+        error.response.data.detail ||
+        error.response.data.message ||
+        errorMessage
+
+      // Si es un array (errores de validación), tomar el primer mensaje
+      if (Array.isArray(errorMessage)) {
+        errorMessage = error.message[0]?.msg || errorMessage[0] || errorMessage
+      }
+    } else if (error.message) {
+      errorMessage = error.message
+    }
+
+    set({
+      user: null,
+      isAuthenticated: false,
+      isLoading: false,
+      error: errorMessage,
+    })
+
+    throw error
+  }
+}
+
 export const useSimpleAuthStore = create<SimpleAuthState>(set => {
   // Verificar si hay datos de auth de forma segura (no lanzar si storage no disponible
 
@@ -287,60 +352,13 @@ export const useSimpleAuthStore = create<SimpleAuthState>(set => {
 
     // Login con persistencia segura
 
-    login: async (credentials: LoginForm): Promise<void> => {
-      set({ isLoading: true, error: null })
+    login: async (credentials: LoginForm): Promise<LoginChallenge | null> =>
+      runLogin(set, () => authService.login(credentials)),
 
-      try {
-        const response = await authService.login(credentials)
-
-        // El authService ya guarda los datos de forma segura
-
-        set({
-          user: response.user,
-
-          isAuthenticated: true,
-
-          isLoading: false,
-
-          error: null,
-        })
-
-        toast.success(`¡Bienvenido, ${response.user.nombre}!`)
-      } catch (error: any) {
-        // Extraer mensaje de error del backend (puede estar en detail o message)
-
-        let errorMessage = 'Error al iniciar sesión'
-
-        if (error.response?.data) {
-          // El backend FastAPI devuelve 'detail' para errores HTTP
-
-          errorMessage =
-            error.response.data.detail ||
-            error.response.data.message ||
-            errorMessage
-
-          // Si es un array (errores de validación), tomar el primer mensaje
-
-          if (Array.isArray(errorMessage)) {
-            errorMessage =
-              errorMessage[0]?.msg || errorMessage[0] || errorMessage
-          }
-        } else if (error.message) {
-          errorMessage = error.message
-        }
-
-        set({
-          user: null,
-
-          isAuthenticated: false,
-
-          isLoading: false,
-
-          error: errorMessage,
-        })
-
-        throw error
-      }
+    verifyLoginCode: async (desafio, codigo, remember = false) => {
+      await runLogin(set, () =>
+        authService.verifyLoginCode(desafio, codigo, remember)
+      )
     },
 
     // Logout con limpieza segura
@@ -418,6 +436,8 @@ export const useSimpleAuth = () => {
     error: store.error,
 
     login: store.login,
+
+    verifyLoginCode: store.verifyLoginCode,
 
     logout: store.logout,
 

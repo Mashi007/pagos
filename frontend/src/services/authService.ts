@@ -36,6 +36,22 @@ export interface LoginResponse {
   user: User
 }
 
+export interface LoginChallenge {
+  requiere_codigo: true
+  desafio: string
+  correo: string
+  codigo_expira_en: number
+  reenviar_en: number
+}
+
+export function isLoginChallenge(value: unknown): value is LoginChallenge {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    (value as LoginChallenge).requiere_codigo === true
+  )
+}
+
 export interface RefreshTokenRequest {
   refresh_token: string
 }
@@ -76,25 +92,53 @@ export class AuthService {
 
   // Login de usuario - CON PERSISTENCIA SEGURA
 
-  async login(credentials: LoginForm): Promise<LoginResponse> {
+  async login(credentials: LoginForm): Promise<LoginResponse | LoginChallenge> {
+    const email = credentials.email.toLowerCase().trim()
+    return this._requestSession(
+      '/api/v1/auth/login',
+      { ...credentials, email },
+      credentials.remember === true
+    )
+  }
+
+  async verifyLoginCode(
+    desafio: string,
+    codigo: string,
+    remember = false
+  ): Promise<LoginResponse> {
+    const result = await this._requestSession(
+      '/api/v1/auth/login/verificar',
+      { desafio, codigo },
+      remember
+    )
+    if (isLoginChallenge(result)) {
+      throw new Error('No se pudo validar el código. Intenta de nuevo.')
+    }
+    return result
+  }
+
+  async resendLoginCode(desafio: string): Promise<LoginChallenge> {
+    const raw = await apiClient.post<LoginChallenge>(
+      '/api/v1/auth/login/reenviar',
+      { desafio }
+    )
+    return (raw as any)?.data != null ? (raw as any).data : raw
+  }
+
+  private async _requestSession(
+    url: string,
+    payload: object,
+    remember: boolean
+  ): Promise<LoginResponse | LoginChallenge> {
     try {
-      // Normalizar email a minúsculas
-
-      const normalizedCredentials = {
-        ...credentials,
-
-        email: credentials.email.toLowerCase().trim(),
-      }
-
-      const raw = await apiClient.post<LoginResponse>(
-        '/api/v1/auth/login',
-        normalizedCredentials
-      )
+      const raw = await apiClient.post<LoginResponse>(url, payload)
 
       // Aceptar respuesta directa o envuelta en .data (por proxy o middleware)
 
       const response: LoginResponse =
         (raw as any)?.data != null ? (raw as any).data : raw
+
+      if (isLoginChallenge(response)) return response
 
       const accessToken = response?.access_token
 
@@ -125,7 +169,6 @@ export class AuthService {
 
       // Recordarme: false por defecto. La sesión vive en sessionStorage salvo que el usuario lo marque.
 
-      const remember = credentials.remember === true
 
       if (remember) {
         safeSetItem('access_token', accessToken)
