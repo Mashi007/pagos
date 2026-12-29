@@ -7,11 +7,12 @@ Persistencia: la configuración se mantiene hasta que el usuario cambie algún v
 o Conectar con Google). No hay expiración por tiempo ni borrado automático: el refresh_token
 y el resto de campos permanecen en BD hasta que se actualicen o se borre explícitamente la fila.
 """
-import json
 import logging
 import re
 import time
 from typing import Any, List
+
+from app.core.secret_fields import INFORME_PAGOS_SECRET_FIELDS, dumps_encrypted, loads_decrypted
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,7 @@ def sync_from_db(*, force: bool = False) -> None:
                 _current.clear()
                 _last_sync_time = time.time()
                 return
-            data = json.loads(row.valor)
+            data = loads_decrypted(row.valor, INFORME_PAGOS_SECRET_FIELDS)
             if not isinstance(data, dict):
                 logger.warning("[INFORME_PAGOS] sync_from_db: valor en BD no es dict; config no actualizada.")
                 return
@@ -64,6 +65,11 @@ def sync_from_db(*, force: bool = False) -> None:
             db.close()
     except Exception as e:
         logger.warning("[INFORME_PAGOS] sync_from_db FALLO: no se pudo cargar informe_pagos_config: %s", e, exc_info=True)
+
+
+def serialize_informe_pagos_config() -> str:
+    """JSON para persistir en BD, con las credenciales cifradas."""
+    return dumps_encrypted(get_informe_pagos_config(), INFORME_PAGOS_SECRET_FIELDS)
 
 
 def get_informe_pagos_config() -> dict[str, Any]:

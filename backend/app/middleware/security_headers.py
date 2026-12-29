@@ -36,6 +36,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # X-XSS-Protection: Prevención de XSS en navegadores antiguos
         # 1; mode=block = Bloquea la página si detecta XSS
         response.headers["X-XSS-Protection"] = "1; mode=block"
+
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         
         # Referrer-Policy: Controla qué información se envía en Referer header
         # strict-origin-when-cross-origin = Solo envía origen en cross-origin

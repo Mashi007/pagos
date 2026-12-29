@@ -220,6 +220,9 @@ export interface ValidarCedulaResponse {
 
   /** bcv | euro | binance según lista admin; solo si puede_reportar_bs. */
   fuente_tasa_cambio_lista_bs?: string
+
+  /** True si el backend exige verificar un código enviado por correo. */
+  requiere_codigo?: boolean
 }
 
 export interface SolicitarCodigoReporteResponse {
@@ -230,6 +233,8 @@ export interface SolicitarCodigoReporteResponse {
   error?: string
 
   expira_en?: string
+
+  email_enmascarado?: string
 }
 
 export interface VerificarCodigoReporteResponse {
@@ -386,7 +391,7 @@ export async function validarCedulaPublico(
 export async function solicitarCodigoReportePublico(body: {
   cedula: string
 
-  email: string
+  email?: string
 }): Promise<SolicitarCodigoReporteResponse> {
   const url = `${BASE_PUBLIC}/solicitar-codigo-reporte`
 
@@ -431,7 +436,7 @@ export async function solicitarCodigoReportePublico(body: {
 export async function verificarCodigoReportePublico(body: {
   cedula: string
 
-  email: string
+  email?: string
 
   codigo: string
 }): Promise<VerificarCodigoReporteResponse> {
@@ -578,9 +583,28 @@ function humanizarErrorEnvioComprobanteAxios(
 }
 
 export async function digitalizarComprobantePublico(
-  formData: FormData
+  formData: FormData,
+  opts?: { accessToken?: string; interno?: boolean }
 ): Promise<DigitalizarComprobanteResponse> {
   const url = `${BASE_PUBLIC}/digitalizar-comprobante`
+
+  if (opts?.interno) {
+    try {
+      return await apiClient.post<DigitalizarComprobanteResponse>(
+        url,
+        formData,
+        { timeout: FETCH_TIMEOUT_ENVIAR_REPORTE_MS }
+      )
+    } catch (e: unknown) {
+      const raw =
+        e instanceof Error ? e.message : 'Error de conexión con el servidor.'
+      return { ok: false, error: mensajeErrorRedPublico(raw) }
+    }
+  }
+
+  const headers: Record<string, string> = {}
+  const tok = (opts?.accessToken || '').trim()
+  if (tok) headers.Authorization = `Bearer ${tok}`
 
   try {
     const res = await fetchWithTimeout(
@@ -589,6 +613,7 @@ export async function digitalizarComprobantePublico(
         method: 'POST',
         body: formData,
         credentials: 'same-origin',
+        headers,
       },
       FETCH_TIMEOUT_ENVIAR_REPORTE_MS
     )

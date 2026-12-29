@@ -6,6 +6,8 @@ import { createProxyMiddleware } from 'http-proxy-middleware'
 import compression from 'compression'
 import http from 'http'
 import https from 'https'
+import crypto from 'crypto'
+import net from 'net'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -417,6 +419,50 @@ app.all(/^\/pagos\/pagos(\/|$|\?)/i, (req, res) => {
 // PROXY /api -> Backend (Render o local)
 // ============================================
 // IMPORTANTE: Proxy debe ir ANTES de servir archivos estáticos
+const CLIENT_IP_PROXY_SECRET = (process.env.CLIENT_IP_PROXY_SECRET || '').trim()
+
+function validIp(value) {
+  const v = String(value || '').trim().replace(/^::ffff:/, '')
+  return net.isIP(v) ? v : ''
+}
+
+function isPrivateIp(ip) {
+  return /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1$|f[cd]|fe80)/i.test(ip)
+}
+
+/** IP real del navegador: la fija Cloudflare/Render; se ignoran valores añadidos por el cliente. */
+function resolveClientIp(req) {
+  const edge = validIp(req.headers['cf-connecting-ip']) || validIp(req.headers['true-client-ip'])
+  if (edge) return edge
+  const hops = String(req.headers['x-forwarded-for'] || '')
+    .split(',')
+    .map(validIp)
+    .filter(Boolean)
+  for (let i = hops.length - 1; i >= 0; i--) {
+    if (!isPrivateIp(hops[i])) return hops[i]
+  }
+  return validIp(req.socket?.remoteAddress) || hops[hops.length - 1] || ''
+}
+
+function forwardClientIp(proxyReq, req) {
+  proxyReq.removeHeader('x-client-ip')
+  proxyReq.removeHeader('x-client-ip-ts')
+  proxyReq.removeHeader('x-client-ip-sig')
+  const ip = resolveClientIp(req)
+  if (!ip) return
+  proxyReq.setHeader('x-forwarded-for', ip)
+  if (CLIENT_IP_PROXY_SECRET) {
+    const ts = String(Math.floor(Date.now() / 1000))
+    const sig = crypto
+      .createHmac('sha256', CLIENT_IP_PROXY_SECRET)
+      .update(`${ip}.${ts}`)
+      .digest('hex')
+    proxyReq.setHeader('x-client-ip', ip)
+    proxyReq.setHeader('x-client-ip-ts', ts)
+    proxyReq.setHeader('x-client-ip-sig', sig)
+  }
+}
+
 // Usar app.use('/api', ...) para que Express maneje el routing
 // Esto asegura que SOLO rutas /api pasen por el proxy
 // Incluye localhost:8000 para pruebas locales del build con backend local
@@ -427,6 +473,9 @@ if (API_URL) {
     agent: isHttpsApiTarget ? keepAliveAgentHttps : keepAliveAgentHttp,
     changeOrigin: true,
     xfwd: true,
+    on: {
+      proxyReq: (proxyReq, req) => forwardClientIp(proxyReq, req),
+    },
     // Sin respuesta del API (cold start, notificaciones 15m, drive-import 10m): alinear con el max de onProxyReq.
     timeout: 900000,
     proxyTimeout: 900000,

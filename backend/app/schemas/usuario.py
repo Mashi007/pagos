@@ -17,7 +17,7 @@ class UserCreate(BaseModel):
     cargo: Optional[str] = Field(None, max_length=100)
     rol: RolType = "viewer"
     is_active: bool = True
-    password: str = Field(..., min_length=6, max_length=100)
+    password: str = Field(..., min_length=8, max_length=100)
 
 
 class UserUpdate(BaseModel):
@@ -27,4 +27,4 @@ class UserUpdate(BaseModel):
     cargo: Optional[str] = Field(None, max_length=100)
     rol: Optional[RolType] = None
     is_active: Optional[bool] = None
-    password: Optional[str] = Field(None, min_length=6, max_length=100)
+    password: Optional[str] = Field(None, min_length=8, max_length=100)

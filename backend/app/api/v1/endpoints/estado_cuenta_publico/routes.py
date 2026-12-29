@@ -20,7 +20,7 @@ import json
 
 import logging
 
-import random
+import secrets
 
 import string
 
@@ -55,6 +55,7 @@ from app.core.cobros_public_rate_limit import (
     check_rate_limit_estado_cuenta_solicitar,
 
     check_rate_limit_estado_cuenta_verificar,
+    check_rate_limit_identity,
 
 )
 
@@ -80,6 +81,8 @@ from app.api.v1.endpoints.pagos.comprobante_imagen_helpers import (
 )
 
 from app.core.security import decode_token
+from app.core.deps import staff_user_from_access_token_payload
+from app.core.rol_normalization import canonical_rol
 
 from app.core.email import send_email
 
@@ -236,7 +239,7 @@ MAX_CODIGOS_ACTIVOS_POR_CEDULA = 3  # Máximo de códigos no usados y no expirad
 
 
 
-def _is_internal_staff_request(request: Request) -> bool:
+def _is_internal_staff_request(request: Request, db: Session) -> bool:
 
     """
 
@@ -272,7 +275,11 @@ def _is_internal_staff_request(request: Request) -> bool:
 
         return False
 
-    return True
+    try:
+        staff = staff_user_from_access_token_payload(db, payload)
+    except HTTPException:
+        return False
+    return canonical_rol(staff.rol) in ("admin", "manager", "operator")
 
 
 def _cedula_lookup(cedula_input: str) -> str:
@@ -348,7 +355,7 @@ def _cliente_nombre_email_por_cedula_lookup(
 
 def _generar_codigo_6() -> str:
 
-    return "".join(random.choices(string.digits, k=6))
+    return "".join(secrets.choice(string.digits) for _ in range(6))
 
 
 
@@ -875,7 +882,7 @@ def validar_cedula_estado_cuenta(
 
     if not (
         (origen or "").strip().lower() == "informes"
-        and _is_internal_staff_request(request)
+        and _is_internal_staff_request(request, db)
     ):
 
         check_rate_limit_estado_cuenta_validar(ip)
@@ -1002,6 +1009,10 @@ def solicitar_codigo_estado_cuenta(
 
         return SolicitarCodigoResponse(ok=False, error="Formato de cedula no reconocido.")
 
+    check_rate_limit_identity(
+        "ec_solicitar_cedula", cedula_lookup, 3600, 5,
+        "Ha alcanzado el límite de códigos para esta cédula. Intente de nuevo en una hora.",
+    )
     cliente_contacto = _cliente_nombre_email_por_cedula_lookup(db, cedula_lookup)
 
     if not cliente_contacto:
@@ -1263,6 +1274,10 @@ def verificar_codigo_estado_cuenta(
 
         return VerificarCodigoResponse(ok=False, error="Formato de cedula no reconocido.")
 
+    check_rate_limit_identity(
+        "ec_verificar_cedula", cedula_lookup, 900, 8,
+        "Demasiados intentos para esta cédula. Espere 15 minutos e intente de nuevo.",
+    )
     from sqlalchemy import and_
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)

@@ -13,7 +13,7 @@ from urllib.parse import parse_qsl, urlencode
 # Evitar ruido en logs por versiones de urllib3/chardet (dependencias de requests)
 warnings.filterwarnings("ignore", message=".*urllib3.*chardet.*", category=UserWarning, module="requests")
 
-from fastapi import FastAPI, Request, HTTPException
+from fastapi import Depends, FastAPI, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -25,10 +25,9 @@ from app.middleware.validador_sobre_aplicacion import ValidadorSobreAplicacionMi
 # Importar middlewares de seguridad FASE 1
 from app.middleware.security_headers import (
     SecurityHeadersMiddleware,
-    ContentSecurityPolicyMiddleware,
     RequestIdMiddleware,
 )
-from app.api.v1.endpoints import auth_csrf_cookies
+from app.core.deps import require_admin
 
 # Configurar logging con UTF-8 para tildes/caracteres en Render
 import sys
@@ -274,6 +273,8 @@ app.add_middleware(RequestLogMiddleware)
 # Request ID para correlación entre frontend/backend
 app.add_middleware(RequestIdMiddleware)
 
+app.add_middleware(SecurityHeadersMiddleware)
+
 # Middleware: Validacion en tiempo real de sobre-aplicaciones
 app.add_middleware(ValidadorSobreAplicacionMiddleware)
 
@@ -308,10 +309,6 @@ async def favicon() -> PlainTextResponse:
     """Evita 404 ruidoso en logs cuando el navegador pide favicon al API."""
     return PlainTextResponse(status_code=204)
 
-# ========== ROUTER DE AUTENTICACION CON CSRF (FASE 1) ==========
-# Endpoints: GET /api/v1/auth/login-form, POST /api/v1/auth/login, POST /api/v1/auth/logout
-app.include_router(auth_csrf_cookies.router, prefix=settings.API_V1_STR)
-# ================================================================
 
 # Incluir endpoint del scheduler de LIQUIDADO
 from app.api.v1.endpoints import prestamos_liquidado_automatico
@@ -661,6 +658,18 @@ def on_startup():
                 max_attempts=6 if _on_render else 10,
                 delay_sec=2.0 if _on_render else 3.0,
             )
+
+            try:
+                from app.core.database import SessionLocal
+                from app.core.secret_fields import encrypt_existing_config_secrets
+
+                db_secrets = SessionLocal()
+                try:
+                    encrypt_existing_config_secrets(db_secrets)
+                finally:
+                    db_secrets.close()
+            except Exception as e:
+                logger.warning("No se pudieron cifrar los secretos de configuración existentes: %s", e)
 
             # Gmail Pagos: filas status='running' huérfanas tras SIGTERM/deploy bloquean POST .../gmail/run-now (409)
             # y entonces no corre el pipeline (extracción + etiquetas IMAGEN / estrella). Esto NO es un cron:
@@ -1046,14 +1055,10 @@ async def run_migration_auditoria_fk(request: Request):
 
 
 @app.get("/health/gemini")
-async def health_check_gemini_root():
+async def health_check_gemini_root(_admin=Depends(require_admin)):
     """Test indirecto de Gemini (API key y servicio). Disponible tambien en GET /api/v1/health/gemini."""
-    from fastapi import HTTPException
-    from app.services.pagos_gmail.gemini_service import check_gemini_available
-    result = check_gemini_available()
-    if not result.get("ok"):
-        raise HTTPException(status_code=503, detail=result)
-    return result
+    from app.api.v1.endpoints.health.routes import health_check_gemini
+    return await health_check_gemini()
 
 
 @app.get("/health/db")
@@ -1066,11 +1071,11 @@ async def health_check_db():
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         return {"status": "healthy", "database": "connected"}
-    except Exception as e:
+    except Exception:
         logger.exception("Health check DB failed")
         return JSONResponse(
             status_code=503,
-            content={"status": "unhealthy", "database": "disconnected", "error": str(e)},
+            content={"status": "unhealthy", "database": "disconnected"},
         )
 
 

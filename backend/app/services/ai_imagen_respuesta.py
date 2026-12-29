@@ -10,6 +10,7 @@ from typing import Tuple
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.secret_fields import AI_SECRET_FIELDS, loads_decrypted
 from app.core.openrouter_client import call_openrouter
 from app.models.configuracion import Configuracion
 
@@ -46,7 +47,7 @@ def _load_ai_config(db: Session) -> dict:
     try:
         row = db.get(Configuracion, CLAVE_AI)
         if row and row.valor:
-            data = json.loads(row.valor)
+            data = loads_decrypted(row.valor, AI_SECRET_FIELDS)
             if isinstance(data, dict):
                 if data.get("openrouter_api_key"):
                     out["api_key"] = str(data["openrouter_api_key"]).strip()

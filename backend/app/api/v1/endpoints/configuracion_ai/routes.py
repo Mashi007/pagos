@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 import logging
 
 from app.core.config import settings
+from app.core.secret_fields import AI_SECRET_FIELDS, dumps_encrypted, loads_decrypted
 from app.core.database import get_db, engine, SessionLocal
 from app.core.deps import get_current_user, require_admin
 from app.core.openrouter_client import call_openrouter as _openrouter_call
@@ -111,7 +112,7 @@ def _load_ai_config_from_db(db: Session) -> None:
     try:
         row = db.get(Configuracion, CLAVE_AI)
         if row and row.valor:
-            data = json.loads(row.valor)
+            data = loads_decrypted(row.valor, AI_SECRET_FIELDS)
             if isinstance(data, dict):
                 for k in ("modelo", "temperatura", "max_tokens", "activo"):
                     if k in data and data[k] is not None:
@@ -541,7 +542,7 @@ def put_ai_configuracion(
             payload_bd["openrouter_api_key"] = _ai_config_stub["openrouter_api_key"]
         if "prompt_personalizado" in _ai_config_stub:
             payload_bd["prompt_personalizado"] = _ai_config_stub["prompt_personalizado"]
-        valor_json = json.dumps(payload_bd)
+        valor_json = dumps_encrypted(payload_bd, AI_SECRET_FIELDS)
         if row:
             row.valor = valor_json
         else:
@@ -578,7 +579,7 @@ def _set_prompt_personalizado(db: Session, texto: str) -> None:
     data["prompt_personalizado"] = texto
     global _ai_config_stub
     _ai_config_stub["prompt_personalizado"] = texto
-    valor_json = json.dumps(data)
+    valor_json = dumps_encrypted(data, AI_SECRET_FIELDS)
     if row:
         row.valor = valor_json
     else:

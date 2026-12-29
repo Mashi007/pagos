@@ -51,7 +51,3 @@ Los endpoints antiguos **GET/PUT `/configuracion/email/configuracion`** siguen f
 2. **Notificaciones** (`/pagos/notificaciones`)
    - Por cada pestaña (Faltan 5 días, Hoy vence, Retrasadas, etc.), selector “Cuenta de correo: Cuenta 3 | Cuenta 4”.
    - Al guardar “Configuración de envíos” (o equivalente), persistir en backend la asignación por pestaña (ya soportada por PUT `/cuentas` con `asignacion.notificaciones_tab`).
-
-## Nota sobre el ID "51290debb83a53b1b1c3bd476311fccc"
-
-Ese valor no aparece en el código; la configuración de email se identifica en BD por la clave `email_config`. Si ese ID es de otro sistema (p. ej. frontend o integración), hay que mapearlo a la clave `email_config` en este backend.

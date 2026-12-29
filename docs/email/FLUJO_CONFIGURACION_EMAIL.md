@@ -27,7 +27,7 @@ Si la validación falla, se responde **400** con el listado de errores y **no se
 
 - Si el frontend envía `***` o vacío en `smtp_password` o `imap_password`, el backend **no actualiza** ese campo (se mantiene el valor ya guardado).
 - Para cambiar la contraseña hay que **escribirla de nuevo** en el formulario y guardar.
-- Las contraseñas se encriptan en BD cuando está definido `ENCRYPTION_KEY`; si no, se guardan en claro (y se cargan correctamente gracias al fallback en `sync_from_db`).
+- Las contraseñas se encriptan siempre en BD con `ENCRYPTION_KEY`; si no está definida, se usa una clave derivada de `SECRET_KEY`. Los valores antiguos en claro se siguen leyendo y se encriptan al volver a guardar.
 
 ## Archivos relevantes
 

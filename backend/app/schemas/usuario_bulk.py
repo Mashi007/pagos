@@ -12,7 +12,7 @@ class UserBulkItem(BaseModel):
     nombre: str = Field(..., min_length=1, max_length=255, description="Nombre completo")
     cargo: Optional[str] = Field(None, max_length=100)
     rol: str = Field("viewer", description="admin|manager|operator|viewer")
-    password: str = Field(..., min_length=6, max_length=100)
+    password: str = Field(..., min_length=8, max_length=100)
     
     @field_validator("rol")
     @classmethod

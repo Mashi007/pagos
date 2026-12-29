@@ -1,22 +1,40 @@
 """
 Endpoints de health check para monitoreo y debugging de la aplicación.
+Solo GET /health/ es público; el resto exige sesión de administrador.
 
 GET /health/                        - Health check básico
 GET /health/db                      - Verifica conexión a BD y tablas críticas
 GET /health/cobros                  - Módulo Cobros: BD, GEMINI_API_KEY y SMTP configurados (sin exponer secretos)
 GET /health/gemini-live             - Prueba real a la API Gemini (facturacion / permisos; sin exponer la clave)
-GET /health/clientes-stats-diagnostico - Diagnóstico KPI nuevos_este_mes (público, sin auth)
-GET /health/detailed                - Reporte completo (solo dev)
+GET /health/clientes-stats-diagnostico - Diagnóstico KPI nuevos_este_mes
+GET /health/detailed                - Reporte completo
 GET /health/integrity               - Integridad préstamos/cuotas/pagos (cédula en clientes, cuotas con prestamo_id, pagos con prestamo_id, préstamos sin cuotas)
 """
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import text, inspect
 from app.core.database import get_db, engine, BUSINESS_TIMEZONE
+from app.core.deps import require_admin
 import logging
+import time
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/health", tags=["health"])
+
+
+_PROBE_TTL_SEC = 300
+_probe_cache: dict = {}
+
+
+def _cached_probe(key: str, fn):
+    """Reutiliza el resultado de una prueba real a Gemini para no consumir créditos en cada llamada."""
+    hit = _probe_cache.get(key)
+    now = time.monotonic()
+    if hit and now - hit[0] < _PROBE_TTL_SEC:
+        return hit[1]
+    result = fn()
+    _probe_cache[key] = (now, result)
+    return result
 
 
 @router.get("/")
@@ -28,7 +46,7 @@ async def health_check():
     }
 
 
-@router.get("/db")
+@router.get("/db", dependencies=[Depends(require_admin)])
 async def health_check_db(db: Session = Depends(get_db)):
     """Verifica BD: conexión, tablas críticas, acceso.
     
@@ -96,20 +114,20 @@ async def health_check_db(db: Session = Depends(get_db)):
         raise HTTPException(status_code=503, detail=result)
 
 
-@router.get("/gemini")
+@router.get("/gemini", dependencies=[Depends(require_admin)])
 async def health_check_gemini():
     """Test indirecto de Gemini: prompt de texto simple para verificar API key y que el servicio responde."""
     from app.services.pagos_gmail.gemini_service import check_gemini_available
-    result = check_gemini_available()
+    result = _cached_probe("gemini", check_gemini_available)
     if not result.get("ok"):
         raise HTTPException(status_code=503, detail=result)
     return result
 
 
-@router.get("/clientes-stats-diagnostico")
+@router.get("/clientes-stats-diagnostico", dependencies=[Depends(require_admin)])
 async def health_clientes_stats_diagnostico(db: Session = Depends(get_db)):
     """
-    Diagnóstico público (sin auth) del KPI nuevos_este_mes.
+    Diagnóstico del KPI nuevos_este_mes.
     Para auditar por qué el KPI puede estar en 0.
     """
     try:
@@ -147,7 +165,7 @@ async def health_clientes_stats_diagnostico(db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-@router.get("/cobros")
+@router.get("/cobros", dependencies=[Depends(require_admin)])
 async def health_check_cobros(db: Session = Depends(get_db)):
     """
     Verifica que el módulo Cobros tenga lo necesario para operar:
@@ -235,7 +253,7 @@ async def health_check_cobros(db: Session = Depends(get_db)):
     return result
 
 
-@router.get("/gemini-live")
+@router.get("/gemini-live", dependencies=[Depends(require_admin)])
 async def health_gemini_live():
     """
     Llama a Gemini con un prompt minimo. Sirve para saber si Google ya desbloqueo la cuenta
@@ -243,12 +261,12 @@ async def health_gemini_live():
     """
     from app.services.pagos_gmail.gemini_probe import probe_gemini_live
 
-    probe = probe_gemini_live()
+    probe = _cached_probe("gemini-live", probe_gemini_live)
     status = "ok" if probe.get("ok") else "error"
     return {"status": status, **probe}
 
 
-@router.get("/integrity")
+@router.get("/integrity", dependencies=[Depends(require_admin)])
 async def health_integrity_prestamos(db: Session = Depends(get_db)):
     """
     Verifica integridad referencial y reglas de negocio analizadas por SQL:
@@ -390,7 +408,7 @@ async def health_integrity_prestamos(db: Session = Depends(get_db)):
         raise HTTPException(status_code=503, detail=result)
 
 
-@router.get("/detailed")
+@router.get("/detailed", dependencies=[Depends(require_admin)])
 async def health_check_detailed(db: Session = Depends(get_db)):
     """Reporte detallado (para desarrollo y debugging).
     
@@ -400,7 +418,6 @@ async def health_check_detailed(db: Session = Depends(get_db)):
         - Pool de conexiones
         - Información de configuración (sin secretos)
     
-    ⚠️ Nota: Solo disponible en desarrollo.
     """
     try:
         from app.core.config import settings

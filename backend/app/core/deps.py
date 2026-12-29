@@ -20,6 +20,7 @@ from app.core.env_admin_auth import is_configured_env_admin_email
 from app.core.it_master_access import is_it_master_email
 from app.core.rol_normalization import canonical_rol
 from app.core.security import decode_token
+from app.core.session_revocation import ENV_ADMIN_OWNER, SessionState, load_state, owner_for_user
 from app.core.user_utils import user_to_response
 from app.core.write_permissions import enforce_write_permission
 from app.models.finiquito import FiniquitoUsuarioAcceso
@@ -34,29 +35,45 @@ logger = logging.getLogger(__name__)
 
 # Cache corto de UserResponse por email (reduce golpes a BD en auth/me y dependencias).
 _AUTH_USER_CACHE_TTL_SEC = 45
-_auth_user_cache: dict[str, tuple[UserResponse, float]] = {}
+_auth_user_cache: dict[str, tuple[UserResponse, SessionState, float]] = {}
 _auth_user_cache_lock = threading.Lock()
 
 
-def _auth_user_cache_get(email: str) -> Optional[UserResponse]:
+def _auth_user_cache_get(email: str) -> Optional[tuple[UserResponse, SessionState]]:
     key = email.lower()
     now = time.monotonic()
     with _auth_user_cache_lock:
         entry = _auth_user_cache.get(key)
         if entry is None:
             return None
-        user, expires_at = entry
+        user, state, expires_at = entry
         if now >= expires_at:
             _auth_user_cache.pop(key, None)
             return None
-        return user
+        return user, state
 
 
-def _auth_user_cache_set(email: str, user: UserResponse) -> None:
+def _auth_user_cache_set(email: str, user: UserResponse, state: SessionState) -> None:
     key = email.lower()
     expires_at = time.monotonic() + _AUTH_USER_CACHE_TTL_SEC
     with _auth_user_cache_lock:
-        _auth_user_cache[key] = (user, expires_at)
+        _auth_user_cache[key] = (user, state, expires_at)
+
+
+def invalidate_auth_user_cache(email: Optional[str] = None) -> None:
+    with _auth_user_cache_lock:
+        if email:
+            _auth_user_cache.pop(email.strip().lower(), None)
+        else:
+            _auth_user_cache.clear()
+
+
+def _ensure_session_active(state: SessionState, payload: dict) -> None:
+    if not state.allows(payload):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sesión cerrada o revocada. Inicie sesión de nuevo.",
+        )
 
 
 # Roles estándar (RBAC - Role-Based Access Control)
@@ -100,27 +117,31 @@ def staff_user_from_access_token_payload(db: Session, payload: dict) -> UserResp
     email = (sub if "@" in str(sub) else f"{sub}@admin.local").strip().lower()
     cached = _auth_user_cache_get(email)
     if cached is not None:
-        return cached
+        user, state = cached
+        _ensure_session_active(state, payload)
+        return user
     try:
         u = db.query(User).filter(sa_func.lower(User.email) == email).first()
+        if u and u.is_active:
+            result = user_to_response(u)
+            state = load_state(db, owner_for_user(u))
+        elif u is None and is_configured_env_admin_email(email):
+            result = _fake_user_response(email)
+            state = load_state(db, ENV_ADMIN_OWNER)
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Usuario no encontrado o inactivo",
+            )
     except OperationalError as e:
         logger.warning("get_current_user: fallo de BD al cargar usuario: %s", e)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Servicio no disponible. Reintente en unos segundos.",
         )
-    if u and u.is_active:
-        result = user_to_response(u)
-        _auth_user_cache_set(email, result)
-        return result
-    if is_configured_env_admin_email(email):
-        result = _fake_user_response(email)
-        _auth_user_cache_set(email, result)
-        return result
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Usuario no encontrado o inactivo",
-    )
+    _auth_user_cache_set(email, result, state)
+    _ensure_session_active(state, payload)
+    return result
 
 
 def get_current_user(
@@ -313,21 +334,12 @@ def get_current_user_optional(
         return None
     if payload.get("scope") == "finiquito":
         return None
-    sub = payload.get("sub") or payload.get("email")
-    if not sub:
-        return None
-    email = sub if "@" in sub else f"{sub}@admin.local"
     try:
-        u = db.query(User).filter(User.email == email).first()
-    except OperationalError as e:
-        logger.warning("get_current_user: fallo de BD al cargar usuario: %s", e)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Servicio no disponible. Reintente en unos segundos.",
-        )
-    if u and u.is_active:
-        return user_to_response(u)
-    return _fake_user_response(email)
+        return staff_user_from_access_token_payload(db, payload)
+    except HTTPException as e:
+        if e.status_code == status.HTTP_401_UNAUTHORIZED:
+            return None
+        raise
 
 
 @dataclass

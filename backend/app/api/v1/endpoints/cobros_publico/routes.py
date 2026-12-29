@@ -1,15 +1,14 @@
 """
 Endpoints PÚBLICOS del módulo Cobros (formulario de reporte de pago).
 
-SEGURIDAD: Sin login de panel. Por defecto (COBROS_PUBLICO_OTP_DISABLED=True) rapicredit-cobros
-solo exige cedula valida + rate limit + honeypot; opcionalmente COBROS_PUBLICO_OTP_DISABLED=False
-activa OTP por correo y JWT cobros_public en validar-cedula y enviar-reporte.
+SEGURIDAD: Sin login de panel. Por defecto rapicredit-cobros exige OTP por correo y JWT cobros_public
+en validar-cedula, digitalizar-comprobante y enviar-reporte. COBROS_PUBLICO_OTP_DISABLED=True lo desactiva.
 El bypass por origen=infopagos solo aplica cuando la petición trae Bearer válido de staff.
 Estado de cuenta publico usa endpoints propios con OTP (no este flag).
 """
 
 import logging
-import random
+import secrets
 import re
 import string
 from datetime import date, datetime, timedelta, timezone
@@ -29,6 +28,7 @@ from app.core.cobros_public_rate_limit import (
     check_rate_limit_enviar_reporte,
     check_rate_limit_cobros_public_solicitar,
     check_rate_limit_cobros_public_verificar,
+    check_rate_limit_identity,
 )
 from app.models.cliente import Cliente
 from app.models.pago_reportado import PagoReportado
@@ -201,6 +201,7 @@ class ValidarCedulaResponse(BaseModel):
     puede_reportar_bs: Optional[bool] = None
     """bcv|euro|binance según lista admin cedulas_reportar_bs; solo si puede_reportar_bs."""
     fuente_tasa_cambio_lista_bs: Optional[str] = None
+    requiere_codigo: bool = False
 
 
 class EnviarReporteResponse(BaseModel):
@@ -314,7 +315,7 @@ MAX_CODIGOS_COBROS_PUBLICO_POR_CEDULA = 3
 
 class SolicitarCodigoReporteRequest(BaseModel):
     cedula: str
-    email: str
+    email: Optional[str] = None
 
 
 class SolicitarCodigoReporteResponse(BaseModel):
@@ -322,11 +323,12 @@ class SolicitarCodigoReporteResponse(BaseModel):
     mensaje: Optional[str] = None
     error: Optional[str] = None
     expira_en: Optional[str] = None
+    email_enmascarado: Optional[str] = None
 
 
 class VerificarCodigoReporteRequest(BaseModel):
     cedula: str
-    email: str
+    email: Optional[str] = None
     codigo: str
 
 
@@ -436,7 +438,7 @@ def _norm_email_reporte_pub(e: str) -> str:
 
 
 def _generar_codigo_6_reporte_pub() -> str:
-    return "".join(random.choices(string.digits, k=6))
+    return "".join(secrets.choice(string.digits) for _ in range(6))
 
 
 def _mask_nombre(nombre: str) -> str:
@@ -478,8 +480,8 @@ def cobros_public_solicitar_codigo_reporte(
 
     cedula_raw = (body.cedula or "").strip()
     email_in = _norm_email_reporte_pub(body.email or "")
-    if not cedula_raw or not email_in:
-        return SolicitarCodigoReporteResponse(ok=False, error="Ingrese cedula y correo electronico.")
+    if not cedula_raw:
+        return SolicitarCodigoReporteResponse(ok=False, error="Ingrese el número de cédula.")
     if len(cedula_raw) > MAX_CEDULA_LENGTH:
         return SolicitarCodigoReporteResponse(ok=False, error="Datos invalidos.")
 
@@ -492,14 +494,18 @@ def cobros_public_solicitar_codigo_reporte(
     if not cedula_lookup:
         return SolicitarCodigoReporteResponse(ok=False, error="Formato de cedula no reconocido.")
 
+    check_rate_limit_identity(
+        "cobros_pub_solicitar_cedula", cedula_lookup, 3600, 5,
+        "Ha alcanzado el límite de códigos para esta cédula. Intente de nuevo en una hora.",
+    )
     cliente = db.execute(
         select(Cliente).where(expr_cedula_normalizada_para_comparar(Cliente.cedula) == cedula_lookup)
     ).scalars().first()
     if not cliente:
         logger.info("cobros_public solicitar-codigo: cedula no registrada ip=%s", ip)
         return SolicitarCodigoReporteResponse(
-            ok=True,
-            mensaje="Si los datos coinciden con nuestros registros, recibira un codigo en su correo.",
+            ok=False,
+            error="No fue posible validar los datos. Verifique e intente nuevamente.",
         )
 
     destinos_reg = emails_destino_desde_objeto(cliente)
@@ -513,6 +519,9 @@ def cobros_public_solicitar_codigo_reporte(
             error=MSG_ESTADO_CUENTA_SIN_EMAIL_VALIDO,
         )
 
+    destinos = [email_in] if email_in else list(destinos_reg)
+    if not email_in:
+        email_in = _norm_email_reporte_pub(destinos_reg[0])
     if email_in.lower() not in {d.lower() for d in destinos_reg}:
         logger.info("cobros_public solicitar-codigo: email no coincide con BD")
         return SolicitarCodigoReporteResponse(
@@ -526,10 +535,7 @@ def cobros_public_solicitar_codigo_reporte(
     )
     if err_pres:
         logger.info("cobros_public solicitar-codigo: no puede reportar web")
-        return SolicitarCodigoReporteResponse(
-            ok=True,
-            mensaje="Si los datos coinciden con nuestros registros, recibira un codigo en su correo.",
-        )
+        return SolicitarCodigoReporteResponse(ok=False, error=err_pres)
 
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     activos = (
@@ -596,7 +602,7 @@ def cobros_public_solicitar_codigo_reporte(
         )
 
     ok_send, err_send = send_email(
-        [email_in],
+        destinos,
         asunto,
         cuerpo,
         servicio="estado_cuenta_otp",
@@ -612,8 +618,9 @@ def cobros_public_solicitar_codigo_reporte(
 
     return SolicitarCodigoReporteResponse(
         ok=True,
-        mensaje="Si los datos coinciden con nuestros registros, recibira un codigo en su correo.",
+        mensaje="Enviamos un código de verificación a su correo registrado.",
         expira_en=expira_en.isoformat() + "Z",
+        email_enmascarado=_mask_email(email_in),
     )
 
 
@@ -633,8 +640,8 @@ def cobros_public_verificar_codigo_reporte(
     cedula_raw = (body.cedula or "").strip()
     email_in = _norm_email_reporte_pub(body.email or "")
     codigo = (body.codigo or "").strip()
-    if not cedula_raw or not email_in or not codigo:
-        return VerificarCodigoReporteResponse(ok=False, error="Ingrese cedula, correo y codigo.")
+    if not cedula_raw or not codigo:
+        return VerificarCodigoReporteResponse(ok=False, error="Ingrese cédula y código.")
 
     result = validate_cedula(cedula_raw)
     if not result.get("valido"):
@@ -644,18 +651,20 @@ def cobros_public_verificar_codigo_reporte(
     if not cedula_lookup:
         return VerificarCodigoReporteResponse(ok=False, error="Formato de cedula no reconocido.")
 
+    check_rate_limit_identity(
+        "cobros_pub_verificar_cedula", cedula_lookup, 900, 8,
+        "Demasiados intentos para esta cédula. Espere 15 minutos e intente de nuevo.",
+    )
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    fila = db.execute(
-        select(CobrosPublicoCodigo).where(
-            and_(
-                CobrosPublicoCodigo.cedula_normalizada == cedula_lookup,
-                CobrosPublicoCodigo.email == email_in,
-                CobrosPublicoCodigo.codigo == codigo.strip(),
-                CobrosPublicoCodigo.expira_en > now_utc,
-                CobrosPublicoCodigo.usado == False,
-            )
-        )
-    ).scalars().first()
+    filtros = [
+        CobrosPublicoCodigo.cedula_normalizada == cedula_lookup,
+        CobrosPublicoCodigo.codigo == codigo.strip(),
+        CobrosPublicoCodigo.expira_en > now_utc,
+        CobrosPublicoCodigo.usado == False,
+    ]
+    if email_in:
+        filtros.append(CobrosPublicoCodigo.email == email_in)
+    fila = db.execute(select(CobrosPublicoCodigo).where(and_(*filtros))).scalars().first()
     if not fila:
         return VerificarCodigoReporteResponse(
             ok=False,
@@ -744,7 +753,7 @@ def validar_cedula_publico(
     if _cobros_public_otp_required(interno):
         token_err = _validar_bearer_cobros_public(request, cedula_lookup)
         if token_err:
-            return ValidarCedulaResponse(ok=False, error=token_err)
+            return ValidarCedulaResponse(ok=False, error=token_err, requiere_codigo=True)
         verificado = True
 
     cliente = db.execute(
@@ -806,6 +815,10 @@ async def digitalizar_comprobante_publico(
 
     db = SessionLocal()
     try:
+        if _cobros_public_otp_required(False) and not _is_internal_staff_request(request, db):
+            token_err = _validar_bearer_cobros_public(request, cedula_lookup)
+            if token_err:
+                return DigitalizarComprobanteResponse(ok=False, error=token_err)
         cliente = db.execute(
             select(Cliente).where(expr_cedula_normalizada_para_comparar(Cliente.cedula) == cedula_lookup)
         ).scalars().first()

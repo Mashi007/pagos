@@ -46,14 +46,20 @@ def create_access_token(
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def create_refresh_token(subject: str | int, expire_days: Optional[int] = None) -> str:
+def create_refresh_token(
+    subject: str | int,
+    expire_days: Optional[int] = None,
+    extra: Optional[dict] = None,
+) -> str:
     days = (
         expire_days
         if expire_days is not None
         else settings.REFRESH_TOKEN_EXPIRE_DAYS
     )
     expire = datetime.utcnow() + timedelta(days=days)
-    to_encode = {"sub": str(subject), "exp": expire, "type": "refresh"}
+    to_encode: dict[str, Any] = {"sub": str(subject), "exp": expire, "type": "refresh"}
+    if extra:
+        to_encode.update(extra)
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 def decode_token(token: str) -> Optional[dict]:
