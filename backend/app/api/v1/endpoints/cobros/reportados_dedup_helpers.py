@@ -1441,9 +1441,7 @@ def _pago_reportado_list_items_from_rows(
     items: List[PagoReportadoListItem] = []
     persistio_observacion_duplicado = False
     from app.services.cobros.binance_aprobacion_automatica import (
-        OBS_BINANCE_SERIAL_DUPLICADO,
-        OBS_BINANCE_SIN_SERIAL,
-        binance_tiene_serial_utilizable,
+        motivos_revision_manual_binance,
     )
     from app.services.pagos_gmail.parse_campos_comprobante import (
         NOTA_UMBRAL_REVISION_MANUAL,
@@ -1469,13 +1467,15 @@ def _pago_reportado_list_items_from_rows(
                 obs_gemini = f"Gemini no coincide exacto ({gem_raw})"
         partes_reglas = partes_por_fila[i] if i < len(partes_por_fila) else []
         partes_final = partes_reglas + ([obs_gemini] if obs_gemini else [])
-        if es_binance:
-            if not binance_tiene_serial_utilizable(r):
-                partes_final.append(OBS_BINANCE_SIN_SERIAL)
-            if OBS_BINANCE_SERIAL_DUPLICADO in (
-                getattr(r, "observacion", None) or ""
-            ) and not any("DUPLICADO" in (p or "").upper() for p in partes_final):
-                partes_final.append(OBS_BINANCE_SERIAL_DUPLICADO)
+        estado_fila = (getattr(r, "estado", None) or "").strip()
+        if es_binance and estado_fila in ("pendiente", "en_revision"):
+            try:
+                motivos_binance = motivos_revision_manual_binance(db, r)
+            except Exception:
+                motivos_binance = []
+            for motivo_binance in motivos_binance:
+                if motivo_binance not in partes_final:
+                    partes_final.append(motivo_binance)
         # Umbral de monto: no siempre queda en reglas; hacerlo visible en observación de cola.
         if reportado_exento_autoconciliacion(
             getattr(r, "monto", None),
@@ -1502,7 +1502,12 @@ def _pago_reportado_list_items_from_rows(
                     observacion = fragment
                     break
             if not observacion and (getattr(r, "estado", None) or "").strip() == "en_revision":
-                observacion = "en_revision: requiere decisión manual"
+                obs_db = (getattr(r, "observacion", None) or "").strip()
+                if es_binance:
+                    if obs_db and "requiere decisión manual" not in obs_db.lower():
+                        observacion = obs_db[:500]
+                else:
+                    observacion = "en_revision: requiere decisión manual"
         if include_financial_fields:
             tasa_x, eq_usd = tasa_y_equivalente_usd_excel(
                 db, r.fecha_pago, float(r.monto), r.moneda, tasas_por_fecha=tasas_por_fecha

@@ -1082,7 +1082,18 @@ async def enviar_reporte_publico(
                     referencia,
                     val_err,
                 )
-                falla_validadores = True
+                if es_binance:
+                    try:
+                        motivos_binance = baa.motivos_revision_manual_binance(db_post, pr)
+                        baa.anotar_motivos_revision_manual_binance(pr, motivos_binance)
+                        falla_validadores = bool(motivos_binance)
+                    except Exception:
+                        falla_validadores = True
+                        baa.anotar_motivos_revision_manual_binance(
+                            pr, ["No se pudo comprobar el serial Binance: revisión manual"]
+                        )
+                else:
+                    falla_validadores = True
             if not es_binance and (
                 confirmo_humano or ocr_borroso_indicado_en_texto(gemini_comentario)
             ):
@@ -1100,7 +1111,7 @@ async def enviar_reporte_publico(
                 monto=getattr(pr, "monto", None),
                 notas_modelo=gemini_comentario,
             )
-            if msg_dig:
+            if msg_dig and not es_binance:
                 falla_validadores = True
             if cpr.aplicar_revision_manual_por_monto_alto_en_reportado(
                 monto=monto,
@@ -1523,7 +1534,7 @@ async def enviar_reporte_infopagos(
                 monto=getattr(pr, "monto", None),
                 notas_modelo=gemini_comentario,
             )
-            if msg_dig:
+            if msg_dig and not es_binance:
                 falla_validadores = True
             if cpr.aplicar_revision_manual_por_monto_alto_en_reportado(
                 monto=monto,

@@ -325,6 +325,11 @@ def _regularizar_reportados_guarded(db: Session) -> None:
             max_ids=_dedup._REGULARIZA_MAX_IDS_PER_RUN,
             deadline_monotonic=deadline,
         )
+        from app.services.cobros.binance_aprobacion_automatica import (
+            liberar_binance_en_revision,
+        )
+
+        liberar_binance_en_revision(db, deadline_monotonic=deadline)
     finally:
         _dedup._regulariza_lock.release()
 

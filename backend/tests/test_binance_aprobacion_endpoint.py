@@ -194,6 +194,41 @@ def test_binance_serial_duplicado_revision(entorno):
     assert "DUPLICADO" in pr.observacion
 
 
+def test_binance_en_revision_previo_se_libera_si_no_es_duplicado_ni_alto(entorno):
+    from sqlalchemy import select, update
+
+    from app.core.database import SessionLocal
+    from app.models.pago_reportado import PagoReportado
+    from app.services.cobros.binance_aprobacion_automatica import (
+        liberar_binance_en_revision,
+    )
+
+    res = entorno("/infopagos/enviar-reporte", 450, _serial())
+    assert _reportado(res["referencia_interna"]).estado == "en_revision"
+    db = SessionLocal()
+    db.execute(
+        update(PagoReportado)
+        .where(PagoReportado.referencia_interna == res["referencia_interna"])
+        .values(
+            monto=140,
+            estado="en_revision",
+            falla_validadores_manual=True,
+            gemini_coincide_exacto="false",
+            observacion=None,
+        )
+    )
+    db.commit()
+    liberar_binance_en_revision(db, max_ids=20)
+    pr = db.execute(
+        select(PagoReportado).where(
+            PagoReportado.referencia_interna == res["referencia_interna"]
+        )
+    ).scalar_one()
+    estado = pr.estado
+    db.close()
+    assert estado == "importado"
+
+
 def test_binance_serial_ya_en_cartera_es_duplicado(entorno):
     from app.core.database import SessionLocal
     from app.services.cobros.binance_aprobacion_automatica import binance_serial_duplicado
