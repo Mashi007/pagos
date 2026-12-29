@@ -1238,6 +1238,8 @@ def _crear_pago_desde_reportado_y_aplicar_cuotas(
             ),
         )
 
+    from zoneinfo import ZoneInfo
+
     row = Pago(
         cedula_cliente=cedula_norm,
         prestamo_id=prestamo.id,
@@ -1251,7 +1253,7 @@ def _crear_pago_desde_reportado_y_aplicar_cuotas(
         notas=notas_pago,
         usuario_registro=usuario_email or "cobros@rapicredit.com",
         conciliado=True,
-        fecha_conciliacion=datetime.now(),
+        fecha_conciliacion=datetime.now(ZoneInfo("America/Caracas")).replace(tzinfo=None),
         verificado_concordancia="SI",
         moneda_registro=moneda_pr,
         monto_bs_original=Decimal(str(round(monto_bs_original, 2))) if monto_bs_original is not None else None,

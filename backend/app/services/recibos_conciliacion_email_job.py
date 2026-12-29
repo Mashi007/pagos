@@ -6,23 +6,16 @@ Criterio de negocio (alineado a BD real):
 - Vínculo con cuotas: ``cuotas.pago_id = pagos.id`` o fila en ``cuota_pagos`` (pagos aplicados a cuotas).
 - Ventana por **fecha_registro** (recepción/registro en sistema) en America/Caracas (naive = reloj Caracas).
 
-Ventana (por día de referencia ``fecha_dia`` en America/Caracas): **``fecha_registro`` del mismo día
-calendario desde 00:00 hasta 23:59 inclusive**. El envío masivo Recibos es **manual** (UI admin o POST
-``/notificaciones/recibos/ejecutar``) y, si ``ENABLE_RECIBOS_CONCILIACION_EMAIL_JOBS`` y el scheduler
-líder están activos, también **automático** lun-vie cada hora 06:30–10:30 Caracas y sáb-dom 08:30–20:30
-(configurable). Los registros
-con hora de recepción **después de 23:45** ese día quedan fuera de la ventana de ese ``fecha_dia``.
+Ventana (por día de referencia ``fecha_dia`` en America/Caracas): pagos **registrados o conciliados**
+ese día calendario 00:00–23:59, más ediciones manuales encoladas. El lote de hoy también arrastra
+los pendientes del día anterior. No distingue origen manual o automático.
 
 Regla: el **envío real** (no simulación) solo corre si ``fecha_dia`` es **hoy** ``hoy_negocio()``,
 salvo reenvío admin con ``permite_envio_real_fecha_no_hoy``.
 
-Idempotencia en BD: columna ``slot`` fija ``RECIBOS_VENTANA_SLOT`` (histórico puede tener valores antiguos).
-El listado admin y el envío real consideran solo cédulas **pendientes** (sin fila en ``recibos_email_envio``
-para ese ``fecha_dia`` y slot); tras un envío exitoso esas filas dejan de mostrarse hasta otro día/ventana.
-
-Pagos subidos o editados en **revisión manual** por operador/admin/gerente disparan el mismo
-correo al guardar (un envío por cédula; si el lote del día ya corrió, se reenvía el PDF
-actualizado sin crear otra fila de idempotencia).
+Idempotencia en BD: un pago está cubierto si el último recibo enviado a su cédula es posterior a su
+ingreso. Si entra otro pago de la misma cédula el mismo día, se reenvía el PDF actualizado y se
+registra un slot ``re_*``. Ediciones manuales se encolan con slot ``p_<pago_id>``.
 
 Envío automático por **lotes**: lun-dom en ``RECIBOS_CRON_SLOTS`` (defecto 05:00, 10:00, 11:50,
 15:00, 17:00, 18:00, 19:00, 20:00, 21:00, 22:00 Caracas) si ``ENABLE_RECIBOS_CONCILIACION_EMAIL_JOBS``. Opcional ``ENABLE_RECIBOS_ENVIO_INMEDIATO_CARTERA``
@@ -42,13 +35,11 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.email import send_email
 from app.core.email_config_holder import get_email_activo_servicio, get_modo_pruebas_email
-from app.models.cuota import Cuota
-from app.models.cuota_pago import CuotaPago
 from app.models.pago import Pago
 from app.models.envio_notificacion import EnvioNotificacion
 from app.models.recibos_email_envio import RecibosEmailEnvio
@@ -149,21 +140,152 @@ def bounds_fecha_registro_recibos_dia_caracas_00_2345(fecha_dia: date) -> Tuple[
     return start, end
 
 
-def _pago_aplicado_a_cuota_exists():
-    cuota_direct = select(1).where(Cuota.pago_id == Pago.id).exists()
-    via_cp = select(1).where(CuotaPago.pago_id == Pago.id).exists()
-    return or_(cuota_direct, via_cp)
+# Reenvío del mismo día cuando entra otro pago de la misma cédula (slot String(16)).
+RECIBOS_SLOT_REENVIO_PREFIX = "re_"
+# Pago editado/aprobado manualmente que debe entrar en el próximo lote.
+RECIBOS_SLOT_PENDIENTE_PREFIX = "p_"
 
 
-def cedulas_recibos_ya_enviadas_en_fecha(db: Session, fecha_dia: date) -> set[str]:
-    """Cédulas (normalizadas) con envío Recibos persistido para ``fecha_dia`` (slot actual o legado)."""
+def _naive_caracas(ts: Optional[datetime]) -> Optional[datetime]:
+    if ts is None:
+        return None
+    if ts.tzinfo is None:
+        return ts
+    return ts.astimezone(ZoneInfo(TZ_NEGOCIO)).replace(tzinfo=None)
+
+
+def _ahora_caracas() -> datetime:
+    return datetime.now(ZoneInfo(TZ_NEGOCIO))
+
+
+def fecha_evento_recibos_pago(pg: Any) -> Optional[datetime]:
+    """Momento en que el pago quedó listo para Recibos: registro o conciliación posterior."""
+    reg = _naive_caracas(getattr(pg, "fecha_registro", None))
+    conc = _naive_caracas(getattr(pg, "fecha_conciliacion", None))
+    if conc is None:
+        return reg
+    if reg is None:
+        return conc
+    delta = conc - reg
+    # Histórico de Cobros guardado en UTC: ~4 h por delante del registro Caracas.
+    if timedelta(hours=3, minutes=58) <= delta <= timedelta(hours=4, minutes=2):
+        return reg
+    return max(reg, conc)
+
+
+def _inicio_ventana_recibos(fecha_dia: date) -> date:
+    """El lote de hoy arrastra pendientes del día anterior (altas tras el último horario)."""
+    if fecha_dia == hoy_negocio():
+        return fecha_dia - timedelta(days=1)
+    return fecha_dia
+
+
+def _filas_envio_recibos(db: Session, desde: date) -> List[Any]:
+    return list(
+        db.execute(
+            select(
+                RecibosEmailEnvio.cedula_normalizada,
+                RecibosEmailEnvio.fecha_dia,
+                RecibosEmailEnvio.slot,
+                RecibosEmailEnvio.creado_en,
+            ).where(RecibosEmailEnvio.fecha_dia >= desde)
+        ).all()
+    )
+
+
+def _cobertura_recibos(filas: List[Any]) -> Dict[str, datetime]:
+    """Último envío exitoso por cédula (hora Caracas naive)."""
+    out: Dict[str, datetime] = {}
+    for ced, _dia, slot, creado in filas:
+        slot = str(slot or "")
+        if slot not in RECIBOS_VENTANA_SLOTS_IDEMPOTENCIA and not slot.startswith(
+            RECIBOS_SLOT_REENVIO_PREFIX
+        ):
+            continue
+        ts = _naive_caracas(creado)
+        k = str(ced or "").strip()
+        if k and ts is not None and (k not in out or ts > out[k]):
+            out[k] = ts
+    return out
+
+
+def _pendientes_manuales_recibos(filas: List[Any], desde: date, hasta: date) -> Dict[int, datetime]:
+    out: Dict[int, datetime] = {}
+    for _ced, dia, slot, creado in filas:
+        slot = str(slot or "")
+        if not slot.startswith(RECIBOS_SLOT_PENDIENTE_PREFIX) or not (desde <= dia <= hasta):
+            continue
+        try:
+            pid = int(slot[len(RECIBOS_SLOT_PENDIENTE_PREFIX):])
+        except ValueError:
+            continue
+        ts = _naive_caracas(creado)
+        if ts is not None and (pid not in out or ts > out[pid]):
+            out[pid] = ts
+    return out
+
+
+def pagos_recibos_ventana_orm(
+    db: Session,
+    *,
+    fecha_dia: date,
+    solo_pendientes: bool = False,
+) -> List[Tuple[Pago, datetime, bool]]:
+    """
+    Pagos de cartera para Recibos, sin importar si entraron manual o automáticamente.
+
+    Devuelve ``(pago, evento, reenvio)``. Un pago está pendiente si su registro,
+    conciliación o edición manual es posterior al último recibo enviado a esa cédula.
+    ``reenvio`` indica que la cédula ya recibió un recibo en ``fecha_dia``.
+    """
+    desde = _inicio_ventana_recibos(fecha_dia)
+    start_naive, _ = bounds_fecha_registro_recibos_dia_caracas_00_2345(desde)
+    _, end_naive = bounds_fecha_registro_recibos_dia_caracas_00_2345(fecha_dia)
+    end_excl = end_naive + timedelta(seconds=1)
+
+    filas = _filas_envio_recibos(db, desde)
+    cobertura = _cobertura_recibos(filas)
+    manuales = _pendientes_manuales_recibos(filas, desde, fecha_dia)
+    enviados_dia = {
+        str(ced or "").strip()
+        for ced, dia, slot, _c in filas
+        if dia == fecha_dia and slot in RECIBOS_VENTANA_SLOTS_IDEMPOTENCIA
+    }
+
+    ventana = [
+        and_(Pago.fecha_registro >= start_naive, Pago.fecha_registro < end_excl),
+        and_(Pago.fecha_conciliacion >= start_naive, Pago.fecha_conciliacion < end_excl),
+    ]
+    if manuales:
+        ventana.append(Pago.id.in_(sorted(manuales)))
     rows = db.execute(
-        select(RecibosEmailEnvio.cedula_normalizada).where(
-            RecibosEmailEnvio.fecha_dia == fecha_dia,
-            RecibosEmailEnvio.slot.in_(RECIBOS_VENTANA_SLOTS_IDEMPOTENCIA),
+        select(Pago)
+        .where(
+            _where_pago_estado_elegible_recibos(),
+            or_(*ventana),
+            Pago.cedula_cliente.isnot(None),
+            func.length(func.trim(Pago.cedula_cliente)) > 0,
         )
+        .order_by(Pago.fecha_registro.asc(), Pago.id.asc())
     ).scalars().all()
-    return {(str(x) or "").strip() for x in rows if x and str(x).strip()}
+
+    out: List[Tuple[Pago, datetime, bool]] = []
+    for pg in rows:
+        evento = fecha_evento_recibos_pago(pg) or start_naive
+        manual = manuales.get(int(pg.id))
+        if manual is not None:
+            evento = max(evento, manual)
+        elif evento < start_naive or (evento >= end_excl and fecha_dia != hoy_negocio()):
+            continue
+        ced = texto_cedula_comparable_bd((getattr(pg, "cedula_cliente", None) or "").strip())
+        ultimo = cobertura.get(ced)
+        pendiente = ultimo is None or evento > ultimo
+        if not pendiente:
+            # Pendientes de ayer ya enviados no forman parte del lote de hoy.
+            if solo_pendientes or evento.date() < fecha_dia:
+                continue
+        out.append((pg, evento, pendiente and ced in enviados_dia))
+    return out
 
 
 def listar_pagos_recibos_ventana(
@@ -172,26 +294,16 @@ def listar_pagos_recibos_ventana(
     fecha_dia: date,
     excluir_cedulas_ya_enviadas: bool = False,
 ) -> List[Dict[str, Any]]:
-    """Pagos PAGADO/ad adelantado en ventana 00:00–23:59 Caracas (no exige cuota aplicada).
+    """Pagos registrados o conciliados en el día Caracas (no exige cuota aplicada).
 
-    Si ``excluir_cedulas_ya_enviadas`` es True, omite filas cuya cédula ya tiene fila en
-    ``recibos_email_envio`` para ese ``fecha_dia`` y algún slot de idempotencia (listado y envío real
-    solo pendientes). La simulación (``solo_simular``) usa False para seguir viendo toda la ventana.
+    Si ``excluir_cedulas_ya_enviadas`` es True, omite los pagos ya cubiertos por un
+    recibo enviado después de su ingreso (listado y envío real solo pendientes).
+    La simulación (``solo_simular``) usa False para seguir viendo toda la ventana.
     """
-    start_naive, end_naive = bounds_fecha_registro_recibos_dia_caracas_00_2345(fecha_dia)
-    rows = db.execute(
-        select(Pago)
-        .where(
-            _where_pago_estado_elegible_recibos(),
-            Pago.fecha_registro >= start_naive,
-            Pago.fecha_registro <= end_naive,
-            Pago.cedula_cliente.isnot(None),
-            func.length(func.trim(Pago.cedula_cliente)) > 0,
-        )
-        .order_by(Pago.fecha_registro.asc(), Pago.id.asc())
-    ).scalars().all()
     out: List[Dict[str, Any]] = []
-    for pg in rows:
+    for pg, evento, reenvio in pagos_recibos_ventana_orm(
+        db, fecha_dia=fecha_dia, solo_pendientes=excluir_cedulas_ya_enviadas
+    ):
         ced = (getattr(pg, "cedula_cliente", None) or "").strip()
         pid = getattr(pg, "prestamo_id", None)
         out.append(
@@ -201,16 +313,79 @@ def listar_pagos_recibos_ventana(
                 "cedula": ced,
                 "cedula_normalizada": texto_cedula_comparable_bd(ced),
                 "fecha_registro": pg.fecha_registro.isoformat() if pg.fecha_registro else None,
+                "fecha_evento": evento.isoformat(),
+                "reenvio": reenvio,
                 "monto_pagado": float(getattr(pg, "monto_pagado", 0) or 0),
                 "usuario_registro": (getattr(pg, "usuario_registro", None) or None),
             }
         )
-    if not excluir_cedulas_ya_enviadas:
-        return out
-    omit = cedulas_recibos_ya_enviadas_en_fecha(db, fecha_dia)
-    if not omit:
-        return out
-    return [r for r in out if (r.get("cedula_normalizada") or "").strip() not in omit]
+    return out
+
+
+def _registrar_envio_recibos(
+    db: Session,
+    *,
+    cedula_norm: str,
+    fecha_dia: date,
+    pagos: List[Dict[str, Any]],
+    corte: datetime,
+) -> None:
+    """Marca la cobertura del recibo enviado a la cédula."""
+    ts = corte
+    for p in pagos:
+        if (p.get("cedula_normalizada") or "").strip() != cedula_norm:
+            continue
+        raw = p.get("fecha_evento")
+        if raw:
+            ev = datetime.fromisoformat(raw).replace(tzinfo=ZoneInfo(TZ_NEGOCIO))
+            ts = max(ts, ev)
+    if not _ya_enviado_recibo(db, cedula_norm, fecha_dia):
+        slot = RECIBOS_VENTANA_SLOT
+    else:
+        slot = f"{RECIBOS_SLOT_REENVIO_PREFIX}{ts.strftime('%H%M%S%f')}"[:16]
+    db.add(
+        RecibosEmailEnvio(
+            cedula_normalizada=cedula_norm,
+            fecha_dia=fecha_dia,
+            slot=slot,
+            creado_en=ts,
+        )
+    )
+
+
+def encolar_recibos_para_proximo_lote(db: Session, pago_ids: List[int]) -> int:
+    """Deja pagos editados o aprobados a mano pendientes para el próximo lote de Recibos."""
+    if not pago_ids:
+        return 0
+    ahora = _ahora_caracas()
+    dia = hoy_negocio()
+    n = 0
+    for pg in db.execute(select(Pago).where(Pago.id.in_(pago_ids))).scalars().all():
+        if not _pago_elegible_recibos_estado(pg):
+            continue
+        ced = texto_cedula_comparable_bd((getattr(pg, "cedula_cliente", None) or "").strip())
+        if not ced:
+            continue
+        slot = f"{RECIBOS_SLOT_PENDIENTE_PREFIX}{int(pg.id)}"[:16]
+        row = db.execute(
+            select(RecibosEmailEnvio).where(
+                RecibosEmailEnvio.cedula_normalizada == ced,
+                RecibosEmailEnvio.fecha_dia == dia,
+                RecibosEmailEnvio.slot == slot,
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            db.add(
+                RecibosEmailEnvio(
+                    cedula_normalizada=ced, fecha_dia=dia, slot=slot, creado_en=ahora
+                )
+            )
+        else:
+            row.creado_en = ahora
+        n += 1
+    if n:
+        db.commit()
+    return n
 
 
 def filtrar_pagos_recibos_alineados_listado(
@@ -370,9 +545,17 @@ def _pago_elegible_recibos_estado(pago: Any) -> bool:
 
 
 def _where_pago_estado_elegible_recibos():
-    """Filtro SQL: PAGADO / adelantado (misma familia operativa de cartera)."""
-    est = func.upper(func.coalesce(Pago.estado, ""))
-    return est.in_(("PAGADO", "PAGO_ADELANTADO", "ADELANTADO"))
+    """Filtro SQL: PAGADO / adelantado o conciliado (misma regla que ``_pago_elegible_recibos_estado``)."""
+    est = func.upper(func.trim(func.coalesce(Pago.estado, "")))
+    return or_(
+        est.in_(("PAGADO", "PAGO_ADELANTADO", "ADELANTADO")),
+        and_(
+            Pago.conciliado.is_(True),
+            est.notin_(("DUPLICADO", "CANCELADO", "RECHAZADO")),
+            est.notlike("%ANUL%"),
+            est.notlike("%REVERS%"),
+        ),
+    )
 
 
 def intentar_envio_recibos_tras_pago_en_cartera(
@@ -459,6 +642,7 @@ def snapshot_campos_recibos_edicion(pago: Any) -> Dict[str, Any]:
         "prestamo_id": prestamo_n,
         "estado": str(getattr(pago, "estado", "") or "").strip().upper(),
         "cedula": texto_cedula_comparable_bd(ced_raw) or "",
+        "conciliado": bool(getattr(pago, "conciliado", False)),
     }
 
 
@@ -476,6 +660,8 @@ def edicion_requiere_reenvio_recibos(antes: Optional[Dict[str, Any]], pago: Any)
     if (antes.get("estado") or "") != (ahora.get("estado") or ""):
         return True
     if (antes.get("cedula") or "") != (ahora.get("cedula") or ""):
+        return True
+    if "conciliado" in antes and bool(antes["conciliado"]) != ahora["conciliado"]:
         return True
     return False
 
@@ -496,8 +682,6 @@ def programar_recibos_tras_cascada_aplicada(
     Tras cascada BG/sync (pagos ya aplicados a cuotas): reintenta Recibos.
     Reenvía SMTP si ya hubo correo hoy (PDF alineado con amortización).
     """
-    if not recibos_envio_inmediato_cartera_habilitado():
-        return
     if pago_id is None:
         return
     try:
@@ -521,7 +705,8 @@ def programar_intentar_envio_recibos_tras_pagos_en_cartera(
     usuario_id: Optional[int] = None,
 ) -> None:
     """Post-commit: hilo daemon llama ``intentar_envio_recibos_tras_pago_en_cartera`` por cada id."""
-    if not recibos_envio_inmediato_cartera_habilitado():
+    inmediato = recibos_envio_inmediato_cartera_habilitado()
+    if not inmediato and not (reenviar_si_ya_enviado or origen_revision_manual):
         logger.debug(
             "recibos cartera: envío inmediato desactivado (ENABLE_RECIBOS_ENVIO_INMEDIATO_CARTERA=false); "
             "usar lotes RECIBOS_CRON_SLOTS o manual."
@@ -539,6 +724,19 @@ def programar_intentar_envio_recibos_tras_pagos_en_cartera(
         seen.add(pid)
         ids.append(pid)
     if not ids:
+        return
+
+    if not inmediato:
+        from app.core.database import SessionLocal
+
+        db_cola = SessionLocal()
+        try:
+            encolar_recibos_para_proximo_lote(db_cola, ids)
+        except Exception:
+            db_cola.rollback()
+            logger.exception("recibos: no se pudo encolar pago_ids=%s", ids[:30])
+        finally:
+            db_cola.close()
         return
 
     def _run() -> None:
@@ -664,6 +862,7 @@ def ejecutar_recibos_envio_slot(
             "detalles": [],
         }
 
+    corte_envio = _ahora_caracas()
     pagos = listar_pagos_recibos_ventana(
         db,
         fecha_dia=fecha_dia,
@@ -799,6 +998,9 @@ def ejecutar_recibos_envio_slot(
 
     _emit_progreso()
 
+    cedulas_reenvio = {
+        (p.get("cedula_normalizada") or "").strip() for p in pagos if p.get("reenvio")
+    }
     for indice, cedula_norm in enumerate(cedulas, start=1):
         _emit_progreso(en_curso=indice)
         try:
@@ -806,6 +1008,7 @@ def ejecutar_recibos_envio_slot(
                 not solo_simular
                 and _ya_enviado_recibo(db, cedula_norm, fecha_dia)
                 and not reenviar_si_ya_enviado
+                and cedula_norm not in cedulas_reenvio
             ):
                 omitidos_ya_enviado += 1
                 detalles.append({"cedula": cedula_norm, "motivo": "ya_enviado"})
@@ -1027,14 +1230,13 @@ def ejecutar_recibos_envio_slot(
             )
             if ok:
                 enviados += 1
-                if not _ya_enviado_recibo(db, cedula_norm, fecha_dia):
-                    db.add(
-                        RecibosEmailEnvio(
-                            cedula_normalizada=cedula_norm,
-                            fecha_dia=fecha_dia,
-                            slot=RECIBOS_VENTANA_SLOT,
-                        )
-                    )
+                _registrar_envio_recibos(
+                    db,
+                    cedula_norm=cedula_norm,
+                    fecha_dia=fecha_dia,
+                    pagos=pagos,
+                    corte=corte_envio,
+                )
                 detalles.append(
                     {
                         "cedula": cedula_norm,

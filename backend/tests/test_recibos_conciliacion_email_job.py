@@ -333,7 +333,7 @@ def test_intentar_envio_rm_ignora_si_no_origen_o_no_staff():
 
 
 def test_reenvio_rm_un_correo_aunque_ya_enviado_hoy():
-    """Pago subido en RM después del lote del día: un SMTP, sin segunda fila recibos_email_envio."""
+    """Pago subido en RM después del lote del día: un SMTP y un slot de reenvío."""
     db = MagicMock()
     pagos = [
         {
@@ -395,7 +395,8 @@ def test_reenvio_rm_un_correo_aunque_ya_enviado_hoy():
     assert out["enviados"] == 1
     assert out["cedulas_distintas"] == 1
     added_types = [type(c.args[0]).__name__ for c in db.add.call_args_list]
-    assert "RecibosEmailEnvio" not in added_types
+    slots = [c.args[0].slot for c in db.add.call_args_list if type(c.args[0]).__name__ == "RecibosEmailEnvio"]
+    assert len(slots) == 1 and slots[0].startswith("re_")
     assert any("EnvioNotificacion" in t for t in added_types)
 
 
@@ -598,6 +599,7 @@ def test_intentar_recibos_cartera_reenvia_por_defecto(monkeypatch):
         seen.update(kwargs)
         return {"enviados": 0}
 
+    monkeypatch.setattr(job, "recibos_envio_inmediato_cartera_habilitado", lambda: True)
     monkeypatch.setattr(job, "get_email_activo_servicio", lambda _s: True)
     monkeypatch.setattr(job, "ejecutar_recibos_envio_slot", _fake_ejecutar)
     pago = type(

@@ -365,7 +365,8 @@ async def upload_conciliacion(
 
                 pago.conciliado = True
 
-                pago.fecha_conciliacion = ahora
+                if pago.fecha_conciliacion is None:
+                    pago.fecha_conciliacion = ahora
 
                 pagos_conciliados += 1
 

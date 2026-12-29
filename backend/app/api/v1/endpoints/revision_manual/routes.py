@@ -414,7 +414,9 @@ def _aplicar_saldo_cero_si_corresponde(db: Session, prestamo: Prestamo) -> None:
     cliente = db.get(Cliente, prestamo.cliente_id)
     if cliente:
         cliente.estado = "FINALIZADO"
-    ahora = datetime.now()
+    from zoneinfo import ZoneInfo
+
+    ahora = datetime.now(ZoneInfo("America/Caracas")).replace(tzinfo=None)
     pagos = db.execute(select(Pago).where(Pago.prestamo_id == prestamo.id)).scalars().all()
     for pago in pagos:
         if _pago_no_conciliar_saldo_cero(pago):
@@ -422,7 +424,8 @@ def _aplicar_saldo_cero_si_corresponde(db: Session, prestamo: Prestamo) -> None:
         if (pago.estado or "").strip().upper() == "PENDIENTE":
             pago.estado = "PAGADO"
         pago.conciliado = True
-        pago.fecha_conciliacion = ahora
+        if pago.fecha_conciliacion is None:
+            pago.fecha_conciliacion = ahora
     # Aplicar a cuotas cualquier pago conciliado que aún no tenga enlaces en cuota_pagos
     aplicar_pagos_pendientes_prestamo(prestamo.id, db)
     for cuota in cuotas:

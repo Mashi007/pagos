@@ -1,10 +1,10 @@
 """
 Filas para GET /notificaciones/recibos/listado: pagos conciliados en la ventana del día Caracas
-(``fecha_registro`` 00:00–23:59), con nombre/cédula, fecha de registro, monto pagado, comprobante
+(registro o conciliación 00:00–23:59), con nombre/cédula, fecha de registro, monto pagado, comprobante
 (misma resolución de URL que GET /pagos) y préstamo para PDF.
 
-Se excluyen filas cuya cédula ya tiene envío Recibos registrado en ``recibos_email_envio`` para ese
-``fecha_dia`` y slot de idempotencia (misma regla que el envío real), y titulares/préstamos
+Se excluyen pagos ya cubiertos por un recibo enviado después de su ingreso
+(misma regla que el envío real), y titulares/préstamos
 bloqueados por LIQUIDADO o DESISTIMIENTO (misma regla que el envío): en pantalla solo queda lo
 pendiente de enviar.
 KPIs: histórico global en ``envios_notificacion`` (tipo_tab=recibos) y, por **día de corte** (fecha de
@@ -19,7 +19,7 @@ from collections import defaultdict
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.cliente import Cliente
@@ -42,34 +42,23 @@ from app.services.notificaciones_exclusion_desistimiento import (
     cliente_ids_bloqueados_para_notificacion,
 )
 from app.services.recibos_conciliacion_email_job import (
+    RECIBOS_SLOT_REENVIO_PREFIX,
     RECIBOS_VENTANA_SLOTS_IDEMPOTENCIA,
-    bounds_fecha_registro_recibos_dia_caracas_00_2345,
-    cedulas_recibos_ya_enviadas_en_fecha,
-    _pago_aplicado_a_cuota_exists,
-    _where_pago_estado_elegible_recibos,
+    pagos_recibos_ventana_orm,
 )
 from app.utils.cedula_almacenamiento import texto_cedula_comparable_bd
 
 
-def _fetch_pagos_recibos_ventana_orm(db: Session, *, fecha_dia: date) -> List[Pago]:
-    start_naive, end_naive = bounds_fecha_registro_recibos_dia_caracas_00_2345(fecha_dia)
-    return list(
-        db.execute(
-            select(Pago)
-            .where(
-                Pago.conciliado.is_(True),
-                _where_pago_estado_elegible_recibos(),
-                Pago.fecha_registro >= start_naive,
-                Pago.fecha_registro <= end_naive,
-                Pago.cedula_cliente.isnot(None),
-                func.length(func.trim(Pago.cedula_cliente)) > 0,
-                _pago_aplicado_a_cuota_exists(),
-            )
-            .order_by(Pago.fecha_registro.asc(), Pago.id.asc())
+def _fetch_pagos_recibos_ventana_orm(
+    db: Session, *, fecha_dia: date, solo_pendientes: bool = False
+) -> List[Pago]:
+    """Misma selección de pagos que el envío de Recibos."""
+    return [
+        pg
+        for pg, _evento, _reenvio in pagos_recibos_ventana_orm(
+            db, fecha_dia=fecha_dia, solo_pendientes=solo_pendientes
         )
-        .scalars()
-        .all()
-    )
+    ]
 
 
 def _dedupe_cuotas(cuotas: List[Cuota]) -> List[Cuota]:
@@ -192,7 +181,10 @@ def _kpis_recibos_listado(
             db.scalar(
                 select(func.count(func.distinct(RecibosEmailEnvio.cedula_normalizada))).where(
                     RecibosEmailEnvio.fecha_dia == fecha_dia,
+                    or_(
                     RecibosEmailEnvio.slot.in_(RECIBOS_VENTANA_SLOTS_IDEMPOTENCIA),
+                    RecibosEmailEnvio.slot.startswith(RECIBOS_SLOT_REENVIO_PREFIX, autoescape=True),
+                ),
                 )
             )
             or 0
@@ -203,7 +195,10 @@ def _kpis_recibos_listado(
             select(RecibosEmailEnvio.creado_en, func.count(RecibosEmailEnvio.id))
             .where(
                 RecibosEmailEnvio.fecha_dia == fecha_dia,
-                RecibosEmailEnvio.slot.in_(RECIBOS_VENTANA_SLOTS_IDEMPOTENCIA),
+                or_(
+                    RecibosEmailEnvio.slot.in_(RECIBOS_VENTANA_SLOTS_IDEMPOTENCIA),
+                    RecibosEmailEnvio.slot.startswith(RECIBOS_SLOT_REENVIO_PREFIX, autoescape=True),
+                ),
             )
             .group_by(RecibosEmailEnvio.creado_en)
             .order_by(RecibosEmailEnvio.creado_en.asc())
@@ -246,14 +241,11 @@ def listar_recibos_ventana_con_ui(
     pagos_en_ventana_total = len(pagos_orm_all)
     cedulas_en_ventana_total = len(ced_ventana)
 
-    ya = cedulas_recibos_ya_enviadas_en_fecha(db, fecha_dia)
-    pagos_orm = list(pagos_orm_all)
-    if ya:
-        pagos_orm = [
-            p
-            for p in pagos_orm
-            if texto_cedula_comparable_bd((getattr(p, "cedula_cliente", None) or "").strip()) not in ya
-        ]
+    pagos_orm = (
+        _fetch_pagos_recibos_ventana_orm(db, fecha_dia=fecha_dia, solo_pendientes=True)
+        if pagos_orm_all
+        else []
+    )
 
     kpis = _kpis_recibos_listado(
         db,

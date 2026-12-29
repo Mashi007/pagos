@@ -1347,7 +1347,7 @@ export default function NotificacionesRecibosPage() {
       return
     }
     const ok = window.confirm(
-      `¿Enviar correo REAL de Recibos?\n\nDía de corte (Caracas): ${fechaCaracasTrim}\nVentana: fecha_registro ese día 00:00-23:59 (America/Caracas).\n\n` +
+      `¿Enviar correo REAL de Recibos?\n\nDía de corte (Caracas): ${fechaCaracasTrim}\nVentana: pagos registrados o conciliados ese día 00:00-23:59 (America/Caracas); hoy incluye pendientes de ayer.\n\n` +
         'Se respeta idempotencia (recibos_email_envio por cédula y día). Los destinatarios son los del cliente.'
     )
     if (!ok) return
@@ -1484,10 +1484,10 @@ export default function NotificacionesRecibosPage() {
                   type="date"
                   className="max-w-[11.5rem]"
                   value={fechaCaracas}
-                  title="Pagos con fecha_registro ese día en America/Caracas, 00:00-23:59 inclusive. Vacío = hoy."
+                  title="Pagos registrados o conciliados ese día en America/Caracas, 00:00-23:59 inclusive. Vacío = hoy."
                   onChange={e => setFechaCaracas(e.target.value)}
                   disabled={accionRecibosEnCurso}
-                  helperText="Vacío = hoy. Ventana: 00:00-23:59 Caracas del día elegido."
+                  helperText="Vacío = hoy. Ventana: 00:00-23:59 Caracas del día elegido; hoy incluye pendientes de ayer."
                 />
                 <p className="text-xs text-muted-foreground">
                   Hoy (Caracas):{' '}
@@ -1499,10 +1499,10 @@ export default function NotificacionesRecibosPage() {
                   </summary>
                   <div className="mt-2 space-y-2 leading-relaxed">
                     <p>
-                      El listado muestra pagos pendientes de Recibos para el día
-                      de corte (aún sin registro en{' '}
-                      <code className="text-[11px]">recibos_email_envio</code>{' '}
-                      para ese día).
+                      El listado muestra pagos manuales y automáticos pendientes
+                      de Recibos: registrados, conciliados o editados después del
+                      último recibo enviado a esa cédula. El día de hoy también
+                      incluye los pendientes de ayer.
                     </p>
                     <p>
                       <strong>Envío manual</strong> es SMTP real para{' '}
@@ -1520,7 +1520,7 @@ export default function NotificacionesRecibosPage() {
                       ejecución manual que registró filas en{' '}
                       <code className="text-[11px]">recibos_email_envio</code>{' '}
                       para el día de corte elegido (misma ventana de{' '}
-                      <strong>fecha de registro</strong> 00:00-23:59 Caracas).
+                      <strong>registro o conciliación</strong> 00:00-23:59 Caracas).
                       Otro día de corte en el calendario empieza la serie de
                       nuevo.
                     </p>
@@ -1703,9 +1703,9 @@ export default function NotificacionesRecibosPage() {
                   <strong>Pagos cubiertos:</strong> {data.total_pagos}
                   <span className="block mt-1 text-xs">
                     La barra y el lote usan cédulas, no filas. Varios pagos del
-                    mismo préstamo = un correo. Revisión manual (operador/admin)
-                    también dispara ese envío al guardar. Ventana: fecha de
-                    registro 00:00–23:59 Caracas.
+                    mismo préstamo = un correo. Los pagos de revisión manual
+                    entran en el siguiente lote. Ventana: registro o
+                    conciliación 00:00–23:59 Caracas.
                   </span>
                 </p>
               ) : null}
@@ -1747,7 +1747,7 @@ export default function NotificacionesRecibosPage() {
                       al completar un envío manual: 1.er envío, 2.o envío, …
                       según el instante de registro en BD (un commit por
                       ejecución, PostgreSQL). La ventana es el día de{' '}
-                      <strong>fecha de registro</strong> 00:00–23:59 Caracas.
+                      <strong>registro o conciliación</strong> 00:00–23:59 Caracas.
                     </p>
                     {olasEnvio.length === 0 ? (
                       <p className="text-sm text-indigo-900/80">

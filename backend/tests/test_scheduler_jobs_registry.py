@@ -360,6 +360,20 @@ def test_scheduler_registers_gmail_unlabeled_scan_caracas_slots(monkeypatch):
     stop_scheduler()
 
 
+def test_gmail_scan_30_min_antes_de_recibos(monkeypatch):
+    monkeypatch.setattr(settings, "PAGOS_GMAIL_SCAN_SLOTS", "", raising=False)
+    monkeypatch.setattr(settings, "RECIBOS_CRON_SLOTS", "0:10,11:50", raising=False)
+    assert sched_mod._pagos_gmail_scan_times() == ((23, 40), (11, 20))
+    monkeypatch.setattr(settings, "PAGOS_GMAIL_SCAN_SLOTS", "4:30,8:0,11:0,16:30,20:30", raising=False)
+    assert sched_mod._pagos_gmail_scan_times() == ((23, 40), (11, 20))
+    monkeypatch.setattr(settings, "PAGOS_GMAIL_SCAN_SLOTS", "9:0", raising=False)
+    assert sched_mod._pagos_gmail_scan_times() == ((9, 0),)
+    assert PAGOS_GMAIL_SCAN_TIMES == (
+        (4, 30), (9, 30), (11, 20), (14, 30), (16, 30),
+        (17, 30), (18, 30), (19, 30), (20, 30), (21, 30),
+    )
+
+
 def test_scheduler_registers_bcv_widget_tasa_slots(monkeypatch):
     monkeypatch.setattr(settings, "ENABLE_BCV_WIDGET_TASA_JOB", True, raising=False)
     monkeypatch.setattr(settings, "PAGOS_GMAIL_SCHEDULED_SCAN_ENABLED", False, raising=False)
