@@ -13,7 +13,6 @@ import logging
 import secrets
 import time
 import uuid
-from email.message import EmailMessage
 from email.policy import SMTP
 from email.utils import formatdate
 from typing import Any, Optional
@@ -107,20 +106,28 @@ def enviar_codigo(destino: str, codigo: str) -> bool:
     if cfg is None:
         logger.error("[LOGIN_CODIGO] No hay cuenta SMTP configurada.")
         return False
-    remitente = cfg.get("from_email") or cfg.get("smtp_user")
-    msg = EmailMessage(policy=SMTP)
-    msg["Subject"] = "Código de acceso a RapiCredit"
-    msg["From"] = remitente
-    msg["To"] = destino
-    msg["Date"] = formatdate(localtime=True)
-    dominio = mail._message_id_domain(str(remitente), str(cfg.get("smtp_host") or ""))
-    msg["Message-ID"] = f"<{uuid.uuid4().hex}@{dominio}>"
+    # Mismo formato que los códigos de clientes, que sí llegan a itmaster@ y a Gmail.
+    # El envío general bloquea itmaster@ como destinatario; este correo no pasa por ese filtro.
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
+
+    remitente = (cfg.get("from_email") or cfg.get("smtp_user") or "").strip()
     minutos = CODIGO_TTL_SEC // 60
-    msg.set_content(
+    cuerpo = (
         f"Su código para ingresar a RapiCredit es: {codigo}\n\n"
         f"Vence en {minutos} minutos y sirve una sola vez. No lo comparta con nadie.\n\n"
         "Si usted no intentó ingresar, cambie su contraseña y avise al administrador."
     )
+    msg = MIMEMultipart("alternative")
+    msg.attach(MIMEText(cuerpo, "plain", "utf-8"))
+    msg["Subject"] = "Código de acceso a RapiCredit"
+    msg["From"] = remitente
+    msg["To"] = destino
+    msg["Date"] = formatdate(localtime=True)
+    dominio = mail._message_id_domain(remitente, str(cfg.get("smtp_host") or ""))
+    msg["Message-ID"] = f"<{uuid.uuid4().hex}@{dominio}>"
+    msg_bytes = msg.as_string(policy=SMTP).replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8")
+    destino_log = mail.mask_email_for_log(destino)
     try:
         rechazados = mail._smtp_deliver(
             cfg=cfg,
@@ -128,14 +135,23 @@ def enviar_codigo(destino: str, codigo: str) -> bool:
             use_tls=str(cfg.get("smtp_use_tls") or "true").lower() == "true",
             from_addr=remitente,
             all_recipients=[destino],
-            msg_bytes=msg.as_bytes(),
+            msg_bytes=msg_bytes,
             smtp_session_metadata=None,
             t0_smtp=time.time(),
         )
     except Exception as exc:
-        logger.error("[LOGIN_CODIGO] Falló el envío: %s", mail._sanitize_smtp_error(exc)[:200])
+        logger.error(
+            "[LOGIN_CODIGO] Falló el envío destino=%s from=%s err=%s",
+            destino_log,
+            remitente,
+            mail._sanitize_smtp_error(exc)[:200],
+        )
         return False
-    return not rechazados
+    if rechazados:
+        logger.error("[LOGIN_CODIGO] Gmail rechazó destino=%s from=%s", destino_log, remitente)
+        return False
+    logger.info("[LOGIN_CODIGO] aceptado destino=%s from=%s", destino_log, remitente)
+    return True
 
 
 def _emitir(db: Session, owner: str, row: Optional[Configuracion], previo: dict[str, Any], base: dict[str, Any]) -> str:
