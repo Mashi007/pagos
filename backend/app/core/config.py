@@ -602,7 +602,8 @@ class Settings(BaseSettings):
         description=(
             "Si True y ENABLE_AUTOMATIC_SCHEDULED_JOBS=True (proceso líder), registra jobs APScheduler "
             "America/Caracas lun-dom SOLO en RECIBOS_CRON_SLOTS "
-            "(defecto 05:00, 11:50, 17:00, 21:00). Cada slot envía todas las cédulas "
+            "(defecto 05:00, 10:00, 11:50, 15:00, 17:00, 18:00, 19:00, 20:00, 21:00, 22:00). "
+            "Cada slot envía todas las cédulas "
             "pendientes del día (sin tope; excluye LIQUIDADO/DESISTIMIENTO y ya enviadas). "
             "Mismo envío que POST /notificaciones/recibos/ejecutar."
         ),
@@ -615,10 +616,10 @@ class Settings(BaseSettings):
         ),
     )
     RECIBOS_CRON_SLOTS: str = Field(
-        default="5:0,11:50,17:0,21:0",
+        default="5:0,10:0,11:50,15:0,17:0,18:0,19:0,20:0,21:0,22:0",
         description=(
             "Únicos horarios Caracas (H:MM, coma) de lotes automáticos Recibos. "
-            "Defecto: 5:0,11:50,17:0,21:0 (= 05:00, 11:50, 17:00, 21:00) todos los días."
+            "Defecto: 5:0,10:0,11:50,15:0,17:0,18:0,19:0,20:0,21:0,22:0 todos los días."
         ),
     )
     RECIBOS_BATCH_MAX: int = Field(

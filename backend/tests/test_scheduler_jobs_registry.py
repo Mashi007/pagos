@@ -296,7 +296,13 @@ def test_scheduler_registers_recibos_cron_when_enabled(monkeypatch):
     monkeypatch.setattr(settings, "ENABLE_CRON_NOTIFICACIONES_ATRASO_10_DIAS", False, raising=False)
     monkeypatch.setattr(settings, "ENABLE_CRON_NOTIFICACIONES_DIA_SIGUIENTE", False, raising=False)
     monkeypatch.setattr(settings, "ENABLE_RECIBOS_CONCILIACION_EMAIL_JOBS", True, raising=False)
-    monkeypatch.setattr(settings, "RECIBOS_CRON_SLOTS", "5:0,11:50,17:0,21:0", raising=False)
+    default_slots = type(settings).model_fields["RECIBOS_CRON_SLOTS"].default
+    monkeypatch.setattr(settings, "RECIBOS_CRON_SLOTS", default_slots, raising=False)
+    assert sched_mod._recibos_cron_times() == RECIBOS_CRON_TIMES
+    assert RECIBOS_CRON_TIMES == (
+        (5, 0), (10, 0), (11, 50), (15, 0), (17, 0),
+        (18, 0), (19, 0), (20, 0), (21, 0), (22, 0),
+    )
 
     assert not scheduler_is_running()
     start_scheduler()

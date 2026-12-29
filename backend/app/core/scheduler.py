@@ -19,7 +19,7 @@ Cuando esta activo:
   Si ese día ya tiene Euro y BCV, el job no vuelve a pegarle a la portada.
 - Recibos (correo estado de cuenta tras pagos conciliados): manual (POST /notificaciones/recibos/ejecutar) y,
   si ENABLE_RECIBOS_CONCILIACION_EMAIL_JOBS, cron lun-dom en RECIBOS_CRON_SLOTS Caracas
-  (defecto 05:00, 11:50, 17:00, 21:00; lote hasta RECIBOS_BATCH_MAX salvo 21:00 sin tope).
+  (defecto 05:00, 10:00, 11:50, 15:00, 17:00, 18:00, 19:00, 20:00, 21:00, 22:00; cada lote sin tope).
 - Opcional: envío automático PREJUDICIAL / a-2-cuotas si ENABLE_CRON_NOTIFICACIONES_PREJUDICIAL
   (defecto **02:22** Caracas, lun–dom).
 - Opcional: envío automático atraso-10-dias (PAGO_10_DIAS_ATRASADO) si ENABLE_CRON_NOTIFICACIONES_ATRASO_10_DIAS
@@ -74,9 +74,15 @@ AUDITORIA_EMAIL_AUTO_ADVANCE_JOB_ID = "auditoria_email_auto_advance"
 # Recibos programados: horarios fijos Caracas (lun-dom).
 RECIBOS_CRON_TIMES: tuple[tuple[int, int], ...] = (
     (5, 0),
+    (10, 0),
     (11, 50),
+    (15, 0),
     (17, 0),
+    (18, 0),
+    (19, 0),
+    (20, 0),
     (21, 0),
+    (22, 0),
 )
 RECIBOS_CRON_JOB_PREFIX = "recibos_conciliacion_email"
 ESTADO_CUENTA_EMAIL_JOB_ID = "notificaciones_estado_cuenta_diario"
@@ -1074,7 +1080,7 @@ def start_scheduler() -> None:
         for h, m in _rec_slots:
             _slot_lbl = f"{h:02d}:{m:02d}"
             _jid = f"{RECIBOS_CRON_JOB_PREFIX}_{h:02d}{m:02d}"
-            # Cada slot (05:00, 11:50, 17:00, 21:00): todos los pendientes del día
+            # Cada slot: todos los pendientes del día
             # (sin tope; excluye solo LIQUIDADO/DESISTIMIENTO y cédulas ya enviadas con éxito).
             _max_ced = None
             _scheduler.add_job(
