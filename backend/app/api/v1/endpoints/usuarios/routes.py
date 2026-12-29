@@ -1,6 +1,6 @@
 """
 Endpoints de usuarios. CRUD contra tabla usuarios.
-Solo administradores (rol=admin) pueden crear, actualizar, eliminar usuarios.
+Solo administradores (rol=admin) pueden listar, consultar, crear, actualizar o eliminar usuarios.
 GET /api/v1/usuarios/ (listado), POST (crear), GET /{id}, PUT /{id}, DELETE /{id},
 POST /{id}/activate, POST /{id}/deactivate, GET /verificar-admin.
 POST /bulk (carga masiva de usuarios).
@@ -66,6 +66,7 @@ def listar_usuarios(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=2000),
     is_active: Optional[bool] = Query(None),
+    _admin: UserResponse = Depends(require_admin),
 ):
     return _listar_usuarios_impl(db, page, page_size, is_active)
 
@@ -77,6 +78,7 @@ def listar_usuarios_slash(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=2000),
     is_active: Optional[bool] = Query(None),
+    _admin: UserResponse = Depends(require_admin),
 ):
     return _listar_usuarios_impl(db, page, page_size, is_active)
 
@@ -97,6 +99,7 @@ def verificar_admin(db: Session = Depends(get_db)):
 @router.get("/kpis", response_model=KpiUsuariosResponse)
 def obtener_kpis_usuarios(
     db: Session = Depends(get_db),
+    _admin: UserResponse = Depends(require_admin),
 ):
     """Obtiene KPIs y estadísticas de usuarios del sistema."""
     
@@ -169,17 +172,21 @@ def obtener_kpis_usuarios(
         usuarios_ultimo_mes=usuarios_ultimo_mes,
         usuarios_ultima_semana=usuarios_ultima_semana,
         ultimo_usuario_creado={
-            "email": ultimo_usuario.email if ultimo_usuario else None,
+            "email": (ultimo_usuario.email or "") if ultimo_usuario else "",
             "fecha": ultimo_usuario.created_at.isoformat() if ultimo_usuario else None,
         },
         ultimo_login={
-            "email": ultimo_login.email if ultimo_login else None,
+            "email": (ultimo_login.email or "") if ultimo_login else "",
             "fecha": ultimo_login.last_login.isoformat() if ultimo_login else None,
         },
     )
 
 @router.get("/{user_id}", response_model=UserResponse)
-def obtener_usuario(user_id: int, db: Session = Depends(get_db)):
+def obtener_usuario(
+    user_id: int,
+    db: Session = Depends(get_db),
+    _admin: UserResponse = Depends(require_admin),
+):
     """Obtiene un usuario por ID."""
     u = db.query(User).filter(User.id == user_id).first()
     if not u:

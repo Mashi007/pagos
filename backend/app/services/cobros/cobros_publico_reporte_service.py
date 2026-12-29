@@ -1496,10 +1496,10 @@ def crear_pago_reportado_con_referencia_o_retry(
     return None, None, "Ya existe un reporte con esa referencia. Intente de nuevo en un momento."
 
 
-def token_bearer_o_query(request, token_query: Optional[str]) -> Optional[str]:
-    """Authorization: Bearer … tiene prioridad sobre ?token= (deprecated)."""
+def token_bearer_o_query(request, token_query: Optional[str] = None) -> Optional[str]:
+    """Solo Authorization: Bearer. El token en query queda fuera para no dejarlo en historial ni logs."""
+    del token_query
     auth_header = (request.headers.get("Authorization", "") if request is not None else "") or ""
-    token_from_header = None
     if auth_header.lower().startswith("bearer "):
-        token_from_header = auth_header[7:].strip()
-    return token_from_header or token_query
+        return auth_header[7:].strip() or None
+    return None

@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.deps import require_admin
 from app.core.email_config_holder import (
     CLAVE_EMAIL_CONFIG,
     SENSITIVE_FIELDS,
@@ -31,6 +32,7 @@ from app.core.email_cuentas import (
 )
 from app.models.configuracion import Configuracion
 from app.api.v1.endpoints.email_config_validacion import validar_config_email_para_guardar
+from app.schemas.auth import UserResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -199,7 +201,10 @@ def _persist_migrated_email_config(db: Session, raw: dict) -> dict:
 
 
 @router.get("/cuentas")
-def get_email_cuentas(db: Session = Depends(get_db)):
+def get_email_cuentas(
+    db: Session = Depends(get_db),
+    _admin: UserResponse = Depends(require_admin),
+):
     """Devuelve la configuracion de 4 cuentas y asignacion. contrasenas enmascaradas."""
     data = _load_raw_from_db(db)
     if not data:
