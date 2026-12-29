@@ -39,6 +39,23 @@ class LoginResponse(BaseModel):
     user: UserResponse
 
 
+class LoginChallengeResponse(BaseModel):
+    requiere_codigo: bool = True
+    desafio: str
+    correo: str
+    codigo_expira_en: int
+    reenviar_en: int
+
+
+class LoginVerifyRequest(BaseModel):
+    desafio: str = Field(..., min_length=10, max_length=200)
+    codigo: str = Field(..., min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+
+
+class LoginResendRequest(BaseModel):
+    desafio: str = Field(..., min_length=10, max_length=200)
+
+
 class RefreshRequest(BaseModel):
     refresh_token: str
 

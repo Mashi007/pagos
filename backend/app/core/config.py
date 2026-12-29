@@ -378,6 +378,21 @@ class Settings(BaseSettings):
     # Refresh token: duración en días (solo para renovar access token; no obliga a login hasta que expire).
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, description="Días hasta que expire el refresh token")
     REMEMBER_ME_REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=14, description="Dias del refresh token cuando Recordarme esta activo")
+    AUTH_2FA_EMAIL_ENABLED: bool = Field(
+        default=True,
+        description="Exige un código enviado por correo al iniciar sesión. Poner false solo en una emergencia.",
+    )
+    AUTH_CIERRE_DIARIO_ENABLED: bool = Field(
+        default=True,
+        description="Cierra las sesiones de personal cada día a AUTH_HORA_CIERRE (America/Caracas).",
+    )
+    AUTH_HORA_CIERRE: int = Field(default=22, ge=1, le=23, description="Hora de cierre diario (Caracas)")
+    AUTH_HORA_APERTURA: int = Field(
+        default=6,
+        ge=0,
+        le=22,
+        description="Hora desde la que todos los roles vuelven a entrar. Entre cierre y apertura solo entran operadores.",
+    )
 
     # Usuario admin único (auth sin tabla users). Opcional.
     ADMIN_EMAIL: Optional[str] = Field(None, description="Email del usuario admin para login")

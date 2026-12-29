@@ -65,3 +65,22 @@ export function hasValidToken(): boolean {
     return false
   }
 }
+
+/** Momento (ms) del cierre diario de la sesión de personal, si el token lo trae. */
+export function getSessionCutoffMs(): number | null {
+  try {
+    const rememberMe = safeGetItem('remember_me', false)
+    const token = rememberMe
+      ? safeGetItem('access_token', '')
+      : safeGetSessionItem('access_token', '')
+    if (!token || typeof token !== 'string') return null
+    const payload = token.trim().split('.')[1]
+    if (!payload) return null
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
+    const cutoff = Number(JSON.parse(atob(padded)).sx)
+    return Number.isFinite(cutoff) && cutoff > 0 ? cutoff * 1000 : null
+  } catch {
+    return null
+  }
+}

@@ -789,6 +789,7 @@ class ApiClient {
           (reqUrl.includes('/auth/login') || reqUrl.includes('/auth/refresh'))
         const isAuthSessionTimeoutRetry =
           isAuthSessionPost &&
+          !reqUrl.includes('/auth/login/') &&
           (errorCodeEarly === 'ECONNABORTED' ||
             errorMessageEarly.includes('timeout')) &&
           retryCount < 2

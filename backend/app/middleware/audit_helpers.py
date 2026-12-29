@@ -147,7 +147,14 @@ def should_audit_request(path: str, *, has_staff_token: bool) -> bool:
 def auth_accion_label(path: str, method: str, *, exito: bool) -> str:
     """Etiquetas claras para auth; resto = metodo HTTP."""
     p = (path or "").lower()
+    if "/auth/login/reenviar" in p:
+        return "LOGIN_REENVIO" if exito else "LOGIN_FAIL"
     if "/auth/login" in p:
+        if exito and p.rstrip("/").endswith("/auth/login"):
+            from app.core.config import settings
+
+            if settings.AUTH_2FA_EMAIL_ENABLED:
+                return "LOGIN_CODIGO_ENVIADO"
         return "LOGIN" if exito else "LOGIN_FAIL"
     if "/auth/logout" in p:
         return "LOGOUT"

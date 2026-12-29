@@ -1,3 +1,4 @@
+import { useSessionCutoff } from './hooks/useSessionCutoff'
 import React, { useEffect, Suspense } from 'react'
 
 import { Routes, Route, Navigate, useLocation, Outlet } from 'react-router-dom'
@@ -265,6 +266,7 @@ function App() {
   const location = useLocation()
 
   const { isAuthenticated, isLoading, initializeAuth, user } = useSimpleAuth()
+  useSessionCutoff(isAuthenticated)
   const loginSearch = new URLSearchParams(location.search || '')
   const staffLoginIntent =
     loginSearch.get('personal') === '1' || loginSearch.get('staff') === '1'
