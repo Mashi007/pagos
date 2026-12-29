@@ -138,7 +138,7 @@ def aplicar_revision_manual_por_monto_alto_en_reportado(
     pr: PagoReportado,
 ) -> bool:
     """
-    Si aplica excepcion de negocio (BS o monto >= umbral), anota el reporte y devuelve True
+    Si aplica excepcion de negocio (BS o monto > umbral), anota el reporte y devuelve True
     (el caller debe forzar estado en_revision / falla_validadores).
     """
     from app.services.pagos_gmail.parse_campos_comprobante import (
@@ -366,7 +366,7 @@ def intentar_importar_reportado_automatico(
 
     - Solo ``aprobado`` (paso validadores): crea Pago + cascada de **ese** pago
       y autoconcilia (no FIFO de prestamo).
-    - ``en_revision`` / falla validadores / monto >= umbral: NO auto-importa;
+    - ``en_revision`` / falla validadores / monto > umbral: NO auto-importa;
       queda en cola manual. Si el comprobante ya existe en ``pagos``, cierra como
       ``importado`` (sin duplicar).
     - marcadores OCR (REVISION_MANUAL / 0.01 / 1970): no inventa pago.

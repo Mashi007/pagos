@@ -36,6 +36,11 @@ import { createPortal } from 'react-dom'
 import { useNavigate, useLocation } from 'react-router-dom'
 
 import { REVISION_MANUAL_MODULE_ENABLED } from '../config/revisionManualModule'
+import {
+  esInstitucionBinance,
+  MONTO_UMBRAL_REVISION_MANUAL,
+  montoRequiereRevisionManual,
+} from '../utils/umbralRevisionManualMonto'
 
 import { useQueryClient } from '@tanstack/react-query'
 
@@ -143,11 +148,8 @@ function formatMontoMoneda(monto: number, moneda: string): string {
   })} ${moneda}`
 }
 
-/** Umbral alineado al backend (`MONTO_UMBRAL_REVISION_MANUAL`). */
-const COBROS_MONTO_UMBRAL_REVISION_MANUAL = 600
-
 /**
- * Motivos de cola manual (100% = Gemini true + cero obs + monto < 600 + no duplicado).
+ * Motivos de cola manual (100% = Gemini true + cero obs + monto <= 400 + no duplicado).
  * Evita mostrar "-" cuando la fila está en cola por Gemini, umbral o en_revision sin obs de reglas.
  */
 function motivosColaManualReportado(row: PagoReportadoItem): string[] {
@@ -155,14 +157,13 @@ function motivosColaManualReportado(row: PagoReportadoItem): string[] {
   const gem = String(row.gemini_coincide_exacto || '')
     .trim()
     .toLowerCase()
-  if (gem !== 'true' && gem !== '1') {
+  const esBinance = esInstitucionBinance(row.institucion_financiera)
+  if (!esBinance && gem !== 'true' && gem !== '1') {
     motivos.push(`Gemini no coincide exacto (${gem || 'vacío'})`)
   }
   const monto = Number(row.monto)
-  if (Number.isFinite(monto) && monto >= COBROS_MONTO_UMBRAL_REVISION_MANUAL) {
-    motivos.push(
-      `monto ≥ ${COBROS_MONTO_UMBRAL_REVISION_MANUAL}: revisión manual`
-    )
+  if (montoRequiereRevisionManual(monto)) {
+    motivos.push(`monto > ${MONTO_UMBRAL_REVISION_MANUAL}: revisión manual`)
   }
   const avisoDuplicadoInline =
     debeMostrarComparacionPrestamosEnListado(row, isMercantilBank) ||

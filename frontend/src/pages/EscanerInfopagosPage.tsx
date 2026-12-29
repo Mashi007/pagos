@@ -42,6 +42,7 @@ import {
 import { resolverInstitucionDesdeExtraccion } from './escanerInfopagosLoteModel'
 import { fechaPagoDesdeExtraccionOcrConfiable } from '../utils/escanerComprobanteInfopagos'
 import {
+  esInstitucionBinance,
   mensajeMontoRevisionManual,
   montoRequiereRevisionManual,
 } from '../utils/umbralRevisionManualMonto'
@@ -497,7 +498,9 @@ export default function EscanerInfopagosPage() {
     (res: EscanerInfopagosExtraerResponse) => {
       const s = res.sugerencia
       if (!s) return false
-      const fechaExtraida = fechaPagoDesdeExtraccionOcrConfiable(s.fecha_pago)
+      const fechaExtraida = fechaPagoDesdeExtraccionOcrConfiable(s.fecha_pago, {
+        permitirHoy: esInstitucionBinance(s.institucion_financiera),
+      })
       if (fechaExtraida) {
         setFechaPago(fechaExtraida)
         setFechaDetectada(fechaExtraida)

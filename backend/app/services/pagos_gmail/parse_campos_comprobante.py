@@ -526,8 +526,8 @@ def aplicar_reglas_ocr_post_gemini(
     return out
 
 
-# Montos escaneados/reportados >= este valor van a revision manual (USD o BS, sin convertir moneda).
-MONTO_UMBRAL_REVISION_MANUAL = 600.0
+# Montos escaneados/reportados > este valor van a revision manual (cualquier banco y moneda, sin convertir).
+MONTO_UMBRAL_REVISION_MANUAL = 400.0
 
 _RANGO_CUOTA_USD_MIN = 30.0
 _RANGO_CUOTA_USD_MAX = 500.0
@@ -919,6 +919,10 @@ def monto_comprobante_a_excel(val: Any) -> str:
 
 
 def _monto_numerico_para_revision(val: Any, *, moneda: Optional[str] = None) -> Optional[float]:
+    from decimal import Decimal
+
+    if isinstance(val, Decimal):
+        val = float(val)
     if isinstance(val, (int, float)):
         n = float(val)
         if n != n or n == float("inf"):
@@ -928,11 +932,14 @@ def _monto_numerico_para_revision(val: Any, *, moneda: Optional[str] = None) -> 
 
 
 def monto_requiere_revision_manual(val: Any, *, moneda: Optional[str] = None) -> bool:
-    """True si el monto parseado es >= umbral de revision manual (sin convertir moneda)."""
+    """True si el monto parseado es > umbral de revision manual (sin convertir moneda)."""
     n = _monto_numerico_para_revision(val, moneda=moneda)
     if n is None:
         return False
-    return n >= MONTO_UMBRAL_REVISION_MANUAL
+    return n > MONTO_UMBRAL_REVISION_MANUAL
+
+
+NOTA_UMBRAL_REVISION_MANUAL = f"monto > {MONTO_UMBRAL_REVISION_MANUAL:g}: revisión manual"
 
 
 def moneda_reportado_es_bolivares(moneda: Optional[str]) -> bool:
@@ -943,7 +950,7 @@ def reportado_exento_autoconciliacion(val: Any, *, moneda: Optional[str] = None)
     """
     True si el reportado NO debe autoconciliar pese a validadores OK.
 
-    Excepción de negocio: monto >= umbral en la moneda reportada (600 USD, 600 Bs,
+    Excepción de negocio: monto > umbral en la moneda reportada (400 USD, 400 Bs,
     etc.; sin convertir). La unidad no importa: se compara la cifra numérica.
     """
     return monto_requiere_revision_manual(val, moneda=moneda)
@@ -956,7 +963,7 @@ def mensaje_excepcion_autoconciliacion(val: Any, *, moneda: Optional[str] = None
 def mensaje_monto_revision_manual(val: Any, *, moneda: Optional[str] = None) -> str:
     n = _monto_numerico_para_revision(val, moneda=moneda) or 0.0
     return (
-        f"El monto ({n:,.2f}) es igual o superior a {MONTO_UMBRAL_REVISION_MANUAL:,.0f}; "
+        f"El monto ({n:,.2f}) es superior a {MONTO_UMBRAL_REVISION_MANUAL:,.0f}; "
         "requiere revisión manual antes de guardar o aplicar."
     )
 
@@ -981,7 +988,7 @@ def fusionar_validacion_reglas_monto_alto_escaneo(
     *,
     moneda: Optional[str] = None,
 ) -> Optional[str]:
-    """Añade observación de revision manual al escaneo si monto >= umbral (cualquier moneda)."""
+    """Añade observación de revision manual al escaneo si monto > umbral (cualquier moneda)."""
     if not reportado_exento_autoconciliacion(monto, moneda=moneda):
         return validacion_reglas
     msg = mensaje_excepcion_autoconciliacion(monto, moneda=moneda)

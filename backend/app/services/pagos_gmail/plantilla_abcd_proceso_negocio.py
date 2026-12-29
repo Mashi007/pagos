@@ -60,15 +60,18 @@ si hay 0 o varios, no se inserta `Pago` (revisión manual / `pagos_con_errores`)
 
 ---
 
-### 4) Monto alto (>= 1000)
+### 4) Monto alto (> 400)
 
 Si el valor numérico del comprobante (columna `monto` / `monto_operacion`, sin importar
-moneda en el texto: USD, Bs, USDT, etc.) es **igual o mayor a 1000**, el ítem **no** sigue
+moneda en el texto: USD, Bs, USDT, etc.) es **mayor a 400**, el ítem **no** sigue
 alta automática ni el botón **Guardar** del módulo Actualizaciones > Gmail: permanece para
 **revisión manual** (vía **Editar** → `pagos_con_errores` → modal de revisión).
 
 *Implementación:* `monto_gmail_sync_requiere_revision_manual_usd` en este módulo; usada en
 pipeline, `pago_abcd_auto_service`, `pago_nr_auto_service` y `guardar_sync_item`.
+
+**Binance (C):** se aprueba automáticamente salvo serial duplicado o monto > 400.
+El control `usuario_operaciones` ya no bloquea el alta.
 """
 
 from __future__ import annotations
@@ -95,8 +98,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Umbral numerico: pagos >= este valor van a revision manual (sin distinguir moneda).
+# Umbral numerico: pagos > este valor van a revision manual (sin distinguir moneda).
 PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD = Decimal(str(MONTO_UMBRAL_REVISION_MANUAL))
+PAGOS_GMAIL_CONDICION_UMBRAL = f"> {MONTO_UMBRAL_REVISION_MANUAL:g}"
 
 # Binance Pay (C): correo beneficiario operaciones@ debe verse arriba del ID de orden.
 PAGOS_GMAIL_OBS_USUARIO_OPERACIONES = "Usuario operaciones"
@@ -371,7 +375,7 @@ BANCOS_PLANTILLA_ABCD = frozenset(
 
 def monto_gmail_sync_requiere_revision_manual_usd(monto_str: Optional[str]) -> bool:
     """
-    True si el valor numerico parseado del comprobante es >= umbral
+    True si el valor numerico parseado del comprobante es > umbral
     (cualquier moneda en el texto: USD, Bs, USDT, etc.; sin convertir).
     """
     raw = (monto_str or "").strip()
@@ -450,7 +454,7 @@ def resumen_log_linea_plantilla_abcd(
         )
     if revision_manual_monto:
         partes.append(
-            f"monto >= {PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD} → revisión manual (pagos_con_errores)"
+            f"monto {PAGOS_GMAIL_CONDICION_UMBRAL} → revisión manual (pagos_con_errores)"
         )
     if len(partes) == 1:
         partes.append("sin bloqueo duplicado ni umbral de monto")

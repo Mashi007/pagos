@@ -67,6 +67,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 
 import { formatMontoBsVe, parseMontoLatam } from '../utils/montoLatam'
 import {
+  esInstitucionBinance,
   mensajeMontoRevisionManual,
   montoRequiereRevisionManual,
 } from '../utils/umbralRevisionManualMonto'
@@ -273,7 +274,8 @@ function cobrosOcrIncompletoParaRevision(
   fechaStr: string
 ): boolean {
   if (!inst.trim() || inst.length > MAX_LENGTH_INSTITUCION) return true
-  if (!validarFechaPago(fechaStr).valido) return true
+  if (!esInstitucionBinance(inst) && !validarFechaPago(fechaStr).valido)
+    return true
   if (!validarMonto(montoStr, monedaVal).valido) return true
   if (!numDoc.trim() || numDoc.length > MAX_LENGTH_NUMERO_OPERACION) return true
   return false
@@ -1118,6 +1120,13 @@ export default function ReportePagoPage({
     let montoStrParaApi = monto
     let forzarRevisionCobros = false
 
+    if (
+      esInstitucionBinance(institucionParaApi) &&
+      !validarFechaPago(fechaEfectivaParaApi).valido
+    ) {
+      fechaEfectivaParaApi = hoyYmdCaracas()
+    }
+
     if (!isInfopagos) {
       forzarRevisionCobros =
         requiereRevisionManualOcr ||
@@ -1389,7 +1398,7 @@ export default function ReportePagoPage({
 
         // Cobros: permitir «hoy» Caracas (pagos reales del día). Infopagos: filtro anti-alucinación.
         const fechaExtraida = fechaPagoDesdeSugerenciaOcrReescaneo(s, {
-          permitirHoy: !isInfopagos,
+          permitirHoy: !isInfopagos || esInstitucionBinance(instFinalLocal),
         })
         const fechaOk =
           fechaExtraida && validarFechaPago(fechaExtraida).valido
@@ -2762,7 +2771,9 @@ export default function ReportePagoPage({
                   <strong>{nombre || 'nombre no disponible'}</strong>.
                 </p>
                 <p className="mt-1 text-xs leading-snug text-blue-900">
-                  {requiereRevisionManualOcr ||
+                  {(requiereRevisionManualOcr &&
+                    (!esInstitucionBinance(institucionFinal) ||
+                      !numeroDocumento.trim())) ||
                   montoRequiereRevisionManual(
                     parseMontoLatam(monto || '')
                   ) ? (

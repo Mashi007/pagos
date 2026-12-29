@@ -946,7 +946,7 @@ export default function EscanerInfopagosLotePage() {
       form.append('monto', montoParaApi(vM.valor))
       form.append('moneda', fila.moneda)
       form.append('fuente_tasa_cambio', fuenteTasa)
-      // OCR incompleto o monto >= 1000 (Bs/USD) → cola manual (salvo Serial compuesto en obs.).
+      // OCR incompleto o monto > 400 (Bs/USD) → cola manual (salvo Serial compuesto en obs.).
       const montoAlto = montoRequiereRevisionManual(vM.valor)
       if (
         aplicarSupresionRevisionSerialCompuesto(

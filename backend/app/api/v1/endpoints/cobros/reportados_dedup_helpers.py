@@ -1440,8 +1440,13 @@ def _pago_reportado_list_items_from_rows(
 
     items: List[PagoReportadoListItem] = []
     persistio_observacion_duplicado = False
+    from app.services.cobros.binance_aprobacion_automatica import (
+        OBS_BINANCE_SERIAL_DUPLICADO,
+        OBS_BINANCE_SIN_SERIAL,
+        binance_tiene_serial_utilizable,
+    )
     from app.services.pagos_gmail.parse_campos_comprobante import (
-        MONTO_UMBRAL_REVISION_MANUAL,
+        NOTA_UMBRAL_REVISION_MANUAL,
         reportado_exento_autoconciliacion,
     )
     for i, r in enumerate(rows):
@@ -1450,27 +1455,11 @@ def _pago_reportado_list_items_from_rows(
         )
         # Si Gemini ya dijo coincidencia exacta, no mezclar el comentario de Gemini en la observación:
         # evita que texto informativo dispare "falla validadores" y bloquee auto-import / cola.
-        # Binance: sí exponer discrepancia exacta (Usuario operaciones / form vs imagen).
-        if _gemini_coincide_exacto_ok(getattr(r, "gemini_coincide_exacto", None)) and not es_binance:
+        # Binance: Gemini no decide la aprobación, así que no se expone como motivo de cola.
+        if es_binance or _gemini_coincide_exacto_ok(getattr(r, "gemini_coincide_exacto", None)):
             obs_gemini = None
         else:
-            gc_raw = (getattr(r, "gemini_comentario", None) or "").strip()
-            if es_binance:
-                from app.services.pagos_gmail.plantilla_abcd_proceso_negocio import (
-                    expandir_observacion_corta_binance,
-                )
-
-                # Preferir texto ya detallado (form=/imagen=) o expandir marcas cortas.
-                if "form=" in gc_raw.lower() or "arriba del id" in gc_raw.lower():
-                    obs_gemini = gc_raw[:500]
-                else:
-                    obs_gemini = expandir_observacion_corta_binance(gc_raw) or (
-                        _observacion_solo_columnas(gc_raw) if not _gemini_coincide_exacto_ok(
-                            getattr(r, "gemini_coincide_exacto", None)
-                        ) else None
-                    )
-            else:
-                obs_gemini = _observacion_solo_columnas(r.gemini_comentario)
+            obs_gemini = _observacion_solo_columnas(r.gemini_comentario)
             # Sin columnas extraídas: dejar motivo explícito (antes quedaba obs vacía y
             # la bandeja parecía "sin observación" aunque Gemini no era exacto).
             if not obs_gemini and not _gemini_coincide_exacto_ok(
@@ -1480,58 +1469,40 @@ def _pago_reportado_list_items_from_rows(
                 obs_gemini = f"Gemini no coincide exacto ({gem_raw})"
         partes_reglas = partes_por_fila[i] if i < len(partes_por_fila) else []
         partes_final = partes_reglas + ([obs_gemini] if obs_gemini else [])
-        # Umbral ≥600: no siempre queda en reglas; hacerlo visible en observación de cola.
+        if es_binance:
+            if not binance_tiene_serial_utilizable(r):
+                partes_final.append(OBS_BINANCE_SIN_SERIAL)
+            if OBS_BINANCE_SERIAL_DUPLICADO in (
+                getattr(r, "observacion", None) or ""
+            ) and not any("DUPLICADO" in (p or "").upper() for p in partes_final):
+                partes_final.append(OBS_BINANCE_SERIAL_DUPLICADO)
+        # Umbral de monto: no siempre queda en reglas; hacerlo visible en observación de cola.
         if reportado_exento_autoconciliacion(
             getattr(r, "monto", None),
             moneda=getattr(r, "moneda", None),
         ):
-            nota_umbral = f"monto ≥ {MONTO_UMBRAL_REVISION_MANUAL:g}: revisión manual"
-            if not any("monto ≥" in (p or "") for p in partes_final):
-                partes_final.append(nota_umbral)
+            if not any(
+                "monto ≥" in (p or "") or "monto >" in (p or "") for p in partes_final
+            ):
+                partes_final.append(NOTA_UMBRAL_REVISION_MANUAL)
         observacion = " / ".join(partes_final) if partes_final else None
-        if es_binance and observacion:
-            from app.services.pagos_gmail.plantilla_abcd_proceso_negocio import (
-                expandir_observacion_corta_binance,
-            )
-
-            observacion = expandir_observacion_corta_binance(observacion) or observacion
         # Demote auto-import / saneamiento: el motivo suele estar solo en gemini_comentario.
-        if not observacion and _gemini_coincide_exacto_ok(
-            getattr(r, "gemini_coincide_exacto", None)
+        if not observacion and (
+            es_binance or _gemini_coincide_exacto_ok(getattr(r, "gemini_coincide_exacto", None))
         ):
             gc = (getattr(r, "gemini_comentario", None) or "").strip()
-            for marker in ("[AUTOIMPORT]", "[SANEAMIENTO_LIMBO]", "Usuario operaciones"):
+            markers = ("[AUTOIMPORT]", "[SANEAMIENTO_LIMBO]")
+            if not es_binance:
+                markers = markers + ("Usuario operaciones",)
+            for marker in markers:
                 if marker.lower() in gc.lower():
                     # Tomar el fragmento desde el marcador (corto).
                     idx = gc.lower().find(marker.lower())
                     fragment = gc[idx : idx + 220].strip()
                     observacion = fragment
                     break
-            if es_binance and observacion:
-                from app.services.pagos_gmail.plantilla_abcd_proceso_negocio import (
-                    expandir_observacion_corta_binance,
-                )
-
-                observacion = expandir_observacion_corta_binance(observacion) or observacion
             if not observacion and (getattr(r, "estado", None) or "").strip() == "en_revision":
-                if es_binance:
-                    # Evitar genérico: preferir observación persistida o motivo Binance explícito.
-                    obs_db = (getattr(r, "observacion", None) or "").strip()
-                    if obs_db and "requiere decisión manual" not in obs_db.lower():
-                        from app.services.pagos_gmail.plantilla_abcd_proceso_negocio import (
-                            expandir_observacion_corta_binance,
-                        )
-
-                        observacion = (
-                            expandir_observacion_corta_binance(obs_db) or obs_db
-                        )[:500]
-                    else:
-                        observacion = (
-                            "BINANCE en_revision: sin discrepancia Gemini registrada "
-                            "(revisar Id. orden, monto y operaciones@rapicreditca.com)"
-                        )
-                else:
-                    observacion = "en_revision: requiere decisión manual"
+                observacion = "en_revision: requiere decisión manual"
         if include_financial_fields:
             tasa_x, eq_usd = tasa_y_equivalente_usd_excel(
                 db, r.fecha_pago, float(r.monto), r.moneda, tasas_por_fecha=tasas_por_fecha
@@ -1620,6 +1591,7 @@ def _pago_reportado_list_items_from_rows(
                 or "GEMINI NO COINCIDE" in observacion.upper()
                 or "MONTO ≥" in observacion.upper()
                 or "MONTO >=" in observacion.upper()
+                or "MONTO > " in observacion.upper()
             )
             and (observacion or "")[:200] not in (r.observacion or "")
         ):

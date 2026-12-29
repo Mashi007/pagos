@@ -480,19 +480,32 @@ def motivos_falla_validadores_cola_manual(it: PagoReportadoListItem) -> List[str
     Lista vacía = cumple 100% de contenido (Gemini + reglas + monto).
     El candado de estado ``en_revision`` se aplica en ``_item_falla_validadores_cola_manual``.
     """
+    from app.services.cobros.binance_aprobacion_automatica import (
+        es_reportado_binance,
+        motivos_revision_manual_binance_contenido,
+    )
     from app.services.pagos_gmail.parse_campos_comprobante import (
-        MONTO_UMBRAL_REVISION_MANUAL,
+        NOTA_UMBRAL_REVISION_MANUAL,
         reportado_exento_autoconciliacion,
     )
+
+    if es_reportado_binance(it):
+        motivos_b = motivos_revision_manual_binance_contenido(it)
+        if getattr(it, "duplicado_en_pagos", False):
+            motivos_b.append("DUPLICADO en cartera")
+        for part in (getattr(it, "observacion", None) or "").split(" / "):
+            p = part.strip()
+            pu = p.upper()
+            if "DUPLICADO" in pu or "[AUTOIMPORT]" in pu or "[SANEAMIENTO_LIMBO]" in pu:
+                motivos_b.append(p)
+        return motivos_b
 
     motivos: List[str] = []
     if reportado_exento_autoconciliacion(
         getattr(it, "monto", None),
         moneda=getattr(it, "moneda", None),
     ):
-        motivos.append(
-            f"monto ≥ {MONTO_UMBRAL_REVISION_MANUAL:g}: revisión manual"
-        )
+        motivos.append(NOTA_UMBRAL_REVISION_MANUAL)
     if getattr(it, "duplicado_en_pagos", False):
         motivos.append("DUPLICADO en cartera")
     obs = _obs_efectiva_para_validadores(
@@ -536,24 +549,43 @@ def _item_falla_validadores_cola_manual(it: PagoReportadoListItem) -> bool:
     Cumple 100% (False aquí) solo si:
     - Gemini ``coincide_exacto`` es ``true``/``1``, y
     - cero observaciones de reglas (NO CLIENTES, No pag Bs., DUPLICADO*, …), y
-    - monto < 600 en la moneda reportada, y
+    - monto <= 400 en la moneda reportada, y
     - no hay duplicado en cartera, y
     - estado distinto de ``en_revision`` (cola humana forzada).
 
-    Cualquier otra combinación (Gemini false/error/null/vacío, obs, ≥600, duplicado)
+    Cualquier otra combinación (Gemini false/error/null/vacío, obs, >400, duplicado)
     → cola manual. Sin excepciones ambiguas.
     """
-    if (getattr(it, "estado", None) or "").strip() == "en_revision":
+    estado = (getattr(it, "estado", None) or "").strip()
+    if estado == "en_revision":
+        return True
+    if estado == "pendiente" and _es_binance_reportado(it):
+        # Un Binance que sigue pendiente no pasó por la aprobación automática.
         return True
     return bool(motivos_falla_validadores_cola_manual(it))
 
 
+def _es_binance_reportado(obj: Any) -> bool:
+    from app.services.cobros.binance_aprobacion_automatica import es_reportado_binance
+
+    return es_reportado_binance(obj)
+
+
 def reportado_falla_validadores_cobros(db: Session, pr: PagoReportado) -> bool:
     """
-    True si el reportado NO cumple el 100% (Gemini true + cero obs de reglas + monto < 600).
+    True si el reportado NO cumple el 100% (Gemini true + cero obs de reglas + monto <= 400).
     Usado al registrar desde formulario público / Infopagos: solo autoaprueba si el gate pasa.
     """
+    from app.services.cobros.binance_aprobacion_automatica import (
+        es_reportado_binance,
+        motivos_revision_manual_binance,
+    )
     from app.services.pagos_gmail.parse_campos_comprobante import reportado_exento_autoconciliacion
+
+    if es_reportado_binance(pr):
+        if (getattr(pr, "estado", None) or "").strip() == "en_revision":
+            return True
+        return bool(motivos_revision_manual_binance(db, pr))
 
     if reportado_exento_autoconciliacion(
         getattr(pr, "monto", None),
@@ -583,7 +615,10 @@ def actualizar_flag_falla_validadores(db: Session, pr: PagoReportado, *, commit:
         if commit:
             db.commit()
         return False
-    resultado = reportado_falla_validadores_cobros(db, pr)
+    if estado == "pendiente" and _es_binance_reportado(pr):
+        resultado = True
+    else:
+        resultado = reportado_falla_validadores_cobros(db, pr)
     pr.falla_validadores_manual = resultado
     if commit:
         db.commit()

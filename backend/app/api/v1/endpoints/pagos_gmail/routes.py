@@ -68,7 +68,7 @@ from app.services.pagos_gmail.plantilla_abcd_proceso_negocio import (
     PAGOS_GMAIL_MOTIVO_USUARIO_OPERACIONES,
     PAGOS_GMAIL_OBS_FECHA_IMAGEN,
     PAGOS_GMAIL_OBS_USUARIO_OPERACIONES,
-    PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD,
+    PAGOS_GMAIL_CONDICION_UMBRAL,
     monto_gmail_sync_requiere_revision_manual_usd,
 )
 from app.utils.cedula_almacenamiento import resolver_cedula_almacenada_en_clientes
@@ -814,7 +814,7 @@ def _migrar_pendientes_gmail_a_con_errores_core(
                     )[:255]
                 if monto_gmail_sync_requiere_revision_manual_usd(row.monto):
                     observaciones = (
-                        f"{observaciones}; monto >= {PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD} "
+                        f"{observaciones}; monto {PAGOS_GMAIL_CONDICION_UMBRAL} "
                         "(revision manual obligatoria)"
                     )[:255]
                 from app.services.pagos_gmail.parse_campos_comprobante import (
@@ -1688,7 +1688,7 @@ def _pago_con_error_desde_sync_item(
         )[:255]
     if monto_gmail_sync_requiere_revision_manual_usd(item.monto):
         observaciones = (
-            f"{observaciones}; monto >= {PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD} "
+            f"{observaciones}; monto {PAGOS_GMAIL_CONDICION_UMBRAL} "
             "(revision manual obligatoria)"
         )[:255]
     from app.services.pagos_gmail.parse_campos_comprobante import (
@@ -1957,11 +1957,11 @@ def guardar_sync_item(
             "cuotas_aplicadas": 0,
             "pago_con_error_pendiente": False,
             "errores": [
-                f"Pagos con monto >= {PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD} requieren "
+                f"Pagos con monto {PAGOS_GMAIL_CONDICION_UMBRAL} requieren "
                 "revision manual. Use Editar para validar y aplicar con cascada."
             ],
             "mensaje": (
-                f"Monto >= {PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD}: no se puede "
+                f"Monto {PAGOS_GMAIL_CONDICION_UMBRAL}: no se puede "
                 "autoconciliar con Guardar. Use Editar."
             ),
         }

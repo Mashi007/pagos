@@ -99,14 +99,11 @@ def digitalizacion_requiere_revision_manual(
     (calidad de imagen insuficiente), devuelve mensaje de revisión manual.
     Si está completo y legible, None.
 
-    Binance: ignora indicios de «fecha borrosa» en notas (la captura no trae fecha)
-    y no exige fecha como campo crítico.
+    Binance: solo exige los campos críticos (sin fecha, la captura no la trae);
+    los indicios de campos borrosos no bloquean la aprobación automática.
     """
     es_binance = es_institucion_binance_digitalizacion(institucion_financiera)
-    if ocr_borroso_indicado_en_texto(
-        notas_modelo,
-        ignorar_fecha=es_binance,
-    ):
+    if not es_binance and ocr_borroso_indicado_en_texto(notas_modelo):
         return MSG_REVISION_MANUAL_CALIDAD
     faltan = campos_criticos_faltantes_digitalizacion(
         fecha_pago=fecha_pago,

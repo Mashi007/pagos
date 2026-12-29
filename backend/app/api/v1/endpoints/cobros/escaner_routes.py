@@ -330,7 +330,7 @@ async def escaner_extraer_comprobante_infopagos(
         monto=monto,
         notas_modelo=gem.get("notas") or "",
     )
-    # Monto >= umbral (Bs o USD, sin convertir): cola manual visible en frontend.
+    # Monto > umbral (Bs o USD, sin convertir): cola manual visible en frontend.
     monto_alto = cpr.monto_requiere_revision_manual(monto, moneda=moneda)
     requiere_revision_manual = aplicar_supresion_revision_serial_compuesto(
         bool(msg_rev) or monto_alto,

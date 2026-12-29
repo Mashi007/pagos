@@ -161,16 +161,14 @@ from app.services.pagos_gmail.pago_nr_auto_service import (
     crear_pago_conciliado_y_aplicar_cuotas_gmail_plantilla_nr,
 )
 from app.services.pagos_gmail.plantilla_abcd_proceso_negocio import (
-    binance_requiere_revision_usuario_operaciones,
+    PAGOS_GMAIL_CONDICION_UMBRAL,
     es_plantilla_banco_abcd,
     item_sync_abcd_candidato_revision_duplicado,
     item_sync_candidato_revision_serial_ambiguo,
     item_sync_nr_candidato_revision_duplicado,
     monto_gmail_sync_requiere_revision_manual_usd,
     PAGOS_GMAIL_MOTIVO_SERIAL_AMBIGUO,
-    PAGOS_GMAIL_MOTIVO_USUARIO_OPERACIONES,
     PAGOS_GMAIL_OBS_SERIAL_AMBIGUO,
-    PAGOS_GMAIL_OBS_USUARIO_OPERACIONES,
     resumen_log_linea_plantilla_abcd,
 )
 from app.services.pagos_gmail.gmail_service import (
@@ -2132,12 +2130,7 @@ def run_pipeline(
 
                     rows_pairs: list[tuple[PagosGmailSyncItem, GmailTemporal, dict]] = []
                     if pending:
-                        from app.services.pagos_gmail.binance_gmail_rescate import (
-                            aplicar_rescate_binance_pending_gmail,
-                        )
-
                         for p in pending:
-                            aplicar_rescate_binance_pending_gmail(p)
                             # Gestión (cobranza@): correo_origen = email tipado (alineado con
                             # purge/list de la UI). Lote IT Master legacy: fija itmaster@.
                             # Resto: From real del mensaje.
@@ -2303,14 +2296,6 @@ def run_pipeline(
                                                             revision_manual_monto=monto_gmail_sync_requiere_revision_manual_usd(
                                                                 p.get("m")
                                                             ),
-                                                            revision_manual_usuario_operaciones=(
-                                                                fmt_row == "C"
-                                                                and binance_requiere_revision_usuario_operaciones(
-                                                                    p.get(
-                                                                        "control_usuario_operaciones"
-                                                                    )
-                                                                )
-                                                            ),
                                                         ),
                                                         dup_doc,
                                                     )
@@ -2352,27 +2337,6 @@ def run_pipeline(
                                                             motivo=PAGOS_GMAIL_MOTIVO_SERIAL_AMBIGUO,
                                                             detalle=PAGOS_GMAIL_OBS_SERIAL_AMBIGUO,
                                                         )
-                                                    elif (
-                                                        fmt_row == "C"
-                                                        and binance_requiere_revision_usuario_operaciones(
-                                                            p.get("control_usuario_operaciones")
-                                                        )
-                                                    ):
-                                                        registrar_traza_gmail_abcd_cuotas_evento(
-                                                            db,
-                                                            sync_id=ssync,
-                                                            sync_item_id=sid,
-                                                            plantilla_fmt=fmt_row,
-                                                            cedula=p.get("c"),
-                                                            numero_referencia=p.get("r"),
-                                                            banco_excel=p.get("banco_excel"),
-                                                            archivo_adjunto=p.get("filename"),
-                                                            comprobante_imagen_id=uid,
-                                                            duplicado_documento=False,
-                                                            etapa_final="OMITIDO_NEGOCIO",
-                                                            motivo=PAGOS_GMAIL_MOTIVO_USUARIO_OPERACIONES,
-                                                            detalle=PAGOS_GMAIL_OBS_USUARIO_OPERACIONES,
-                                                        )
                                                     elif monto_gmail_sync_requiere_revision_manual_usd(
                                                         p.get("m")
                                                     ):
@@ -2389,7 +2353,7 @@ def run_pipeline(
                                                             duplicado_documento=False,
                                                             etapa_final="OMITIDO_NEGOCIO",
                                                             motivo="monto_umbral_revision_manual",
-                                                            detalle="Monto >= 1000",
+                                                            detalle=f"Monto {PAGOS_GMAIL_CONDICION_UMBRAL}",
                                                         )
                                                     else:
                                                         if defer_autoconciliacion:
@@ -2628,7 +2592,7 @@ def run_pipeline(
                                                                 duplicado_documento=False,
                                                                 etapa_final="OMITIDO_NEGOCIO",
                                                                 motivo="monto_umbral_revision_manual",
-                                                                detalle="Monto >= 1000",
+                                                                detalle=f"Monto {PAGOS_GMAIL_CONDICION_UMBRAL}",
                                                             )
                                                         else:
                                                             if defer_autoconciliacion:

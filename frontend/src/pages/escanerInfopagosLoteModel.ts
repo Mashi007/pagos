@@ -9,6 +9,7 @@ import {
 } from '../utils/cedulaConsultaPublica'
 import { fechaPagoDesdeExtraccionOcrConfiable } from '../utils/escanerComprobanteInfopagos'
 import {
+  esInstitucionBinance,
   mensajeMontoRevisionManual,
   montoRequiereRevisionManual,
 } from '../utils/umbralRevisionManualMonto'
@@ -288,7 +289,9 @@ export function filaTrasExtraccion(
     }
   }
   const s = res.sugerencia
-  const fechaExtraida = fechaPagoDesdeExtraccionOcrConfiable(s.fecha_pago)
+  const fechaExtraida = fechaPagoDesdeExtraccionOcrConfiable(s.fecha_pago, {
+    permitirHoy: esInstitucionBinance(s.institucion_financiera),
+  })
   const tieneFechaDetectada = Boolean(fechaExtraida)
   const { institucion, otroInstitucion } = resolverInstitucionDesdeExtraccion(
     s.institucion_financiera || '',
@@ -312,7 +315,7 @@ export function filaTrasExtraccion(
   if (montoAlto && montoNum != null) {
     const msgMonto = mensajeMontoRevisionManual(montoNum)
     reglas =
-      reglas && !reglas.includes('igual o superior')
+      reglas && !reglas.includes('superior a')
         ? `${reglas} ${msgMonto}`
         : reglas || msgMonto
   }
