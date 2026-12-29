@@ -28,6 +28,7 @@ from app.core.deps import (
     require_operator_or_higher,
 )
 from app.core.rol_normalization import canonical_rol
+from app.middleware.audit_helpers import redact_detalles_text
 from app.models.auditoria import Auditoria
 from app.models.auditoria_cartera_revision import AuditoriaCarteraRevision
 from app.models.prestamo import Prestamo
@@ -185,7 +186,7 @@ def _row_to_item(r: Auditoria, usuario_email: Optional[str] = None) -> Auditoria
         modulo=r.entidad or "",
         tabla=r.entidad or "",
         registro_id=r.entidad_id,
-        descripcion=r.detalles,
+        descripcion=redact_detalles_text(r.detalles),
         campo=None,
         datos_anteriores=None,
         datos_nuevos=None,
@@ -363,7 +364,7 @@ def exportar_auditoria(
             r.entidad or "",
             r.accion or "",
             r.entidad_id or "",
-            (r.detalles or "")[:500],
+            (redact_detalles_text(r.detalles) or "")[:500],
             "SI" if r.exito else "NO",
         ])
     buf = io.BytesIO()

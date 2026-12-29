@@ -29,7 +29,7 @@ const renderPage = () =>
 describe('EstadoCuentaPublicoPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockValidarCedula.mockResolvedValue({ ok: true, nombre: 'Cliente Prueba' })
+    mockValidarCedula.mockResolvedValue({ ok: true })
     mockSolicitarCodigo.mockResolvedValue({
       ok: true,
       mensaje: 'Revisa tu correo.',

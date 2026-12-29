@@ -6,9 +6,9 @@ SEGURIDAD: Sin autenticación (router sin get_current_user). Solo datos del clie
 
 identificado por la cédula consultada. Rate limiting por IP. No expone otros servicios
 
-ni datos de otros clientes. Solo expone: validar-cedula (nombre/email) y solicitar-estado-cuenta
+ni datos de otros clientes. validar-cedula solo indica si la cédula puede continuar;
 
-(PDF estado de cuenta de esa cédula + envío al email registrado).
+el PDF de estado de cuenta se entrega únicamente tras verificar el código enviado por correo.
 
 """
 
@@ -169,34 +169,6 @@ MAX_CEDULA_LENGTH = 20
 class ValidarCedulaEstadoCuentaResponse(BaseModel):
 
     ok: bool
-
-    nombre: Optional[str] = None
-
-    email: Optional[str] = None
-
-    error: Optional[str] = None
-
-
-
-
-
-class SolicitarEstadoCuentaRequest(BaseModel):
-
-    cedula: str
-
-    origen: Optional[str] = None  # "informes" solo aplica para staff autenticado
-
-
-
-
-
-class SolicitarEstadoCuentaResponse(BaseModel):
-
-    ok: bool
-
-    pdf_base64: Optional[str] = None
-
-    mensaje: Optional[str] = None
 
     error: Optional[str] = None
 
@@ -893,7 +865,7 @@ def validar_cedula_estado_cuenta(
 
     Valida cédula y verifica que exista en tabla clientes.
 
-    Público, sin auth. Rate limit: 30 req/min por IP. Retorna nombre y email si ok.
+    Público, sin auth. Rate limit: 30 req/min por IP. No devuelve datos personales del cliente.
 
     Sin límite cuando origen=informes y la petición es interna autenticada (staff).
 
@@ -942,9 +914,7 @@ def validar_cedula_estado_cuenta(
 
         )
 
-    nombre, emails = contacto
-
-    email_prim = emails[0] if emails else None
+    _, emails = contacto
 
     if not cedula_tiene_prestamo_elegible_estado_cuenta(db, cedula_lookup):
         return ValidarCedulaEstadoCuentaResponse(
@@ -958,15 +928,7 @@ def validar_cedula_estado_cuenta(
             error=MSG_ESTADO_CUENTA_SIN_EMAIL_VALIDO,
         )
 
-    return ValidarCedulaEstadoCuentaResponse(
-
-        ok=True,
-
-        nombre=nombre,
-
-        email=email_prim,
-
-    )
+    return ValidarCedulaEstadoCuentaResponse(ok=True)
 
 
 
@@ -1509,203 +1471,3 @@ def verificar_codigo_estado_cuenta(
         comprobantes_pagos=comprobantes_pagos_list if comprobantes_pagos_list else None,
 
     )
-
-
-
-
-
-@router.post("/solicitar-estado-cuenta", response_model=SolicitarEstadoCuentaResponse)
-
-def solicitar_estado_cuenta(
-
-    request: Request,
-
-    body: SolicitarEstadoCuentaRequest,
-
-    db: Session = Depends(get_db),
-
-):
-
-    """
-
-    Genera el PDF de estado de cuenta para la cédula consultada, lo envía al email
-
-    registrado del cliente y devuelve el PDF en base64 para visualización.
-
-    Público, sin auth. Rate limit: 5 solicitudes/hora por IP.
-
-    Los datos se leen siempre de la BD en el momento de la petición (sin caché);
-
-    cualquier pago aplicado a cuotas se refleja automáticamente en la siguiente consulta.
-
-    Usado por: /pagos/rapicredit-estadocuenta y /pagos/informes; en ambos se muestran
-
-    las mismas tablas de amortización (cuotas) con columna Pago (USD aplicado por cuota) y Recibo desde la tabla cuotas.
-
-    Estados de cuota en el PDF: mismas reglas Caracas y etiquetas que la app interna
-
-    (generar_pdf_estado_cuenta usa etiqueta_estado_cuota).
-
-    """
-
-    cedula = (body.cedula or "").strip()
-
-    ip = get_client_ip(request)
-
-    # Solo flujo interno autenticado (staff) puede omitir rate limit con origen='informes'.
-    origen = (body.origen or "").strip().lower()
-    if not (origen == "informes" and _is_internal_staff_request(request)):
-
-        check_rate_limit_estado_cuenta_solicitar(ip)
-
-    if not cedula:
-
-        return SolicitarEstadoCuentaResponse(ok=False, error="Ingrese el número de cédula.")
-
-    if len(cedula.strip()) > MAX_CEDULA_LENGTH:
-
-        return SolicitarEstadoCuentaResponse(ok=False, error="Datos inválidos.")
-
-    result = validate_cedula(cedula.strip())
-
-    if not result.get("valido"):
-
-        return SolicitarEstadoCuentaResponse(ok=False, error=result.get("error", "Cédula inválida."))
-
-    cedula_lookup = _cedula_lookup(cedula.strip())
-
-    if not cedula_lookup:
-
-        return SolicitarEstadoCuentaResponse(ok=False, error="Formato de cédula no reconocido.")
-
-
-
-    if not cedula_tiene_prestamo_elegible_estado_cuenta(db, cedula_lookup):
-        return SolicitarEstadoCuentaResponse(
-            ok=False,
-            error=mensaje_no_elegible_estado_cuenta_portal(db, cedula_lookup),
-        )
-
-    datos = _obtener_datos_pdf(
-        db, cedula_lookup, solo_aprobados_o_liquidados=True
-    )
-
-    if not datos:
-
-        return SolicitarEstadoCuentaResponse(
-
-            ok=False,
-
-            error="La cédula no se encuentra registrada.",
-
-        )
-
-    if not (datos.get("prestamos_list") or []):
-        return SolicitarEstadoCuentaResponse(ok=False, error=MSG_ESTADO_CUENTA_NO_ELEGIBLE)
-
-    cedula_display = (datos.get("cedula_display") or "").strip()
-
-    nombre = (datos.get("nombre") or "").strip()
-
-    email = (datos.get("email") or "").strip()
-
-    emails_pdf = datos.get("emails")
-    if not isinstance(emails_pdf, list) or not emails_pdf:
-        emails_pdf = [email] if email and "@" in email else []
-
-    prestamos_list = datos.get("prestamos_list") or []
-
-    fecha_corte = datos.get("fecha_corte") or date.today()
-
-    amortizaciones_por_prestamo = datos.get("amortizaciones_por_prestamo") or []
-
-    recibos = []
-
-    base_url, recibo_token = base_url_y_token_recibo_para_pdf_estado_cuenta(
-        cedula_lookup, request=request, token_expire_hours=2
-    )
-
-    pdf_bytes = generar_pdf_estado_cuenta(
-
-        cedula=cedula_display,
-
-        nombre=nombre,
-
-        prestamos=prestamos_list,
-        fecha_corte=fecha_corte,
-
-        amortizaciones_por_prestamo=amortizaciones_por_prestamo,
-
-        pagos_realizados=datos.get("pagos_realizados") or [],
-
-        recibos=recibos,
-
-        recibo_token=recibo_token,
-
-        base_url=base_url,
-
-    )
-
-
-
-    # Portal: LIQUIDADO/APROBADO reciben copia por correo; reglas masivas de cobranza no aplican.
-    bloquear_email = False
-    # En flujo interno autenticado no se envía email; solo se devuelve PDF.
-    enviar_por_email = (
-        bool(emails_pdf)
-        and not bloquear_email
-        and not (origen == "informes" and _is_internal_staff_request(request))
-    )
-
-    if enviar_por_email:
-
-        try:
-
-            filename = f"estado_cuenta_{cedula_display.replace('-', '_')}.pdf"
-
-            email_body = (f"Estimado(a) {nombre},\n\nSe adjunta su estado de cuenta con fecha de corte {fecha_corte.isoformat()}.\n\nSaludos,\nRapiCredit")
-
-            if get_email_activo_servicio("estado_cuenta"):
-
-                send_email(
-
-                    emails_pdf,
-
-                    f"Estado de cuenta - {fecha_corte.isoformat()}",
-
-                    email_body,
-
-                    attachments=[(filename, pdf_bytes)],
-
-                    servicio="estado_cuenta",
-
-                    respetar_destinos_manuales=True,
-
-                )
-
-        except Exception as e:
-
-            logger.warning(
-                "No se pudo enviar estado de cuenta por email a %s: %s",
-                unir_destinatarios_log(emails_pdf),
-                e,
-            )
-
-            # No fallar la petición: el PDF se devuelve igual
-
-
-
-    pdf_b64 = base64.b64encode(pdf_bytes).decode("ascii")
-
-    mensaje = "Estado de cuenta generado. Se ha enviado una copia al correo registrado." if enviar_por_email else "Estado de cuenta generado."
-
-    return SolicitarEstadoCuentaResponse(
-
-        ok=True,
-
-        pdf_base64=pdf_b64,
-
-        mensaje=mensaje,
-
-    )
-

@@ -120,7 +120,7 @@ Las **mismas cuotas** (y el monto “Pago conciliado” por cuota) se leen de la
 
 | Lugar | URL / ruta | Fuente de datos |
 |-------|------------|------------------|
-| **Estado de cuenta (público)** | [rapicredit-estadocuenta](https://rapicredit.onrender.com/pagos/rapicredit-estadocuenta) | `POST /api/v1/estado-cuenta/public/solicitar-estado-cuenta` → `_obtener_amortizacion_prestamo` (tabla `cuotas`) |
+| **Estado de cuenta (público)** | [rapicredit-estadocuenta](https://rapicredit.onrender.com/pagos/rapicredit-estadocuenta) | `POST /api/v1/estado-cuenta/public/verificar-codigo` → `_obtener_amortizacion_prestamo` (tabla `cuotas`) |
 | **Informes (estado de cuenta)** | [informes](https://rapicredit.onrender.com/pagos/informes) | Mismo endpoint con `origen: "informes"`; mismo PDF con tablas de amortización |
 | **Detalle del préstamo (interno)** | /prestamos → Amortización | `GET /api/v1/prestamos/{id}/cuotas` (tabla `cuotas` + `cuota_pagos`) |
 

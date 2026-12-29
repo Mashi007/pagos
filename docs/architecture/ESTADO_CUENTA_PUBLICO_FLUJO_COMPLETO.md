@@ -24,10 +24,9 @@ Para auditoría con trazabilidad paso a paso, ver [AUDITORIA_ESTADO_CUENTA_PUBLI
 
 | Método | Ruta | Descripción | Rate limit |
 |--------|------|-------------|------------|
-| **GET** | `/validar-cedula?cedula=...` | Valida formato y existencia en `clientes`. Retorna `ok`, `nombre`, `email` (o `error`). No usado en el flujo actual de la UI (la UI usa solicitar-codigo + verificar-codigo). | 30 req/min por IP |
+| **GET** | `/validar-cedula?cedula=...` | Valida formato y existencia en `clientes`. Retorna solo `ok` (o `error`), sin datos personales. La UI lo usa antes de solicitar-codigo. | 30 req/min por IP |
 | **POST** | `/solicitar-codigo` | Body: `{ "cedula": "V12345678" }`. Valida cédula; si el cliente tiene email, genera código 6 dígitos, lo persiste en `estado_cuenta_codigos` (expira en 2 h) y lo envía por email. Respuesta genérica. | 5 req/hora por IP |
 | **POST** | `/verificar-codigo` | Body: `{ "cedula", "codigo" }`. Verifica código (no expirado, no usado), genera PDF, marca código usado, devuelve `pdf_base64`. | 15 intentos / 15 min por IP |
-| **POST** | `/solicitar-estado-cuenta` | Body: `{ "cedula" }`. Flujo alternativo: genera PDF, envía al email, devuelve base64 (sin paso de código). No usado en la UI actual. | 5 req/hora por IP |
 
 ---
 

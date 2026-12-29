@@ -62,7 +62,11 @@ from app.services.notificaciones_exclusion_desistimiento import (
     cliente_bloqueado_por_desistimiento,
     cliente_bloqueado_portal_por_desistimiento,
 )
+from app.core.deps import staff_user_from_access_token_payload
+from app.core.rol_normalization import canonical_rol
 from app.core.security import decode_token, create_recibo_infopagos_token, create_cobros_public_token
+from app.core.write_permissions import enforce_write_permission
+from app.schemas.auth import UserResponse
 from app.core.config import settings
 from app.core.encoding_config import texto_cliente_para_ui
 from app.core.email_config_holder import get_email_activo_servicio
@@ -337,37 +341,39 @@ class VerificarCodigoReporteResponse(BaseModel):
     fuente_tasa_cambio_lista_bs: Optional[str] = None
 
 
-def _is_internal_staff_request(request: Request) -> bool:
-    """
-    Solo considera "interno" a quien trae Bearer token de personal válido.
-    Evita que un cliente público eleve privilegios forzando `origen=infopagos`.
-    """
+def _internal_staff_user(request: Request, db: Session) -> Optional[UserResponse]:
+    """Usuario de personal activo dueño del Bearer, o None."""
     auth = (request.headers.get("Authorization") or "").strip()
     if not auth.lower().startswith("bearer "):
-        return False
+        return None
     token = auth[7:].strip()
     if not token:
-        return False
+        return None
     payload = decode_token(token)
-    if not payload:
-        return False
-    if payload.get("type") != "access":
-        return False
-    if payload.get("scope") == "finiquito":
-        return False
-    return True
+    if not payload or payload.get("type") != "access" or payload.get("scope") == "finiquito":
+        return None
+    try:
+        return staff_user_from_access_token_payload(db, payload)
+    except HTTPException as e:
+        if e.status_code == 401:
+            return None
+        raise
 
 
-def _cobros_public_otp_required(origen: Optional[str], request: Request) -> bool:
+def _is_internal_staff_request(request: Request, db: Session) -> bool:
+    """
+    Solo considera "interno" a un usuario de personal activo con rol operativo o superior.
+    Evita que un cliente público eleve privilegios forzando `origen=infopagos`.
+    """
+    user = _internal_staff_user(request, db)
+    return user is not None and canonical_rol(user.rol) in ("admin", "manager", "operator")
+
+
+def _cobros_public_otp_required(interno: bool) -> bool:
     """OTP cobros público: solo se omite para flujo interno autenticado."""
     if settings.COBROS_PUBLICO_OTP_DISABLED:
         return False
-    if (
-        (origen or "").strip().lower() == "infopagos"
-        and _is_internal_staff_request(request)
-    ):
-        return False
-    return True
+    return not interno
 
 
 def _bool_from_form(value: Optional[str]) -> bool:
@@ -431,6 +437,17 @@ def _norm_email_reporte_pub(e: str) -> str:
 
 def _generar_codigo_6_reporte_pub() -> str:
     return "".join(random.choices(string.digits, k=6))
+
+
+def _mask_nombre(nombre: str) -> str:
+    """Enmascara el nombre: 'Juan Perez' -> 'Ju*** P***'."""
+    partes = (nombre or "").split()
+    if not partes:
+        return ""
+    primero = partes[0]
+    out = [f"{primero[:2] if len(primero) > 2 else primero[:1]}***"]
+    out.extend(f"{p[0]}***" for p in partes[1:3])
+    return " ".join(out)
 
 
 def _mask_email(email: str) -> str:
@@ -699,14 +716,14 @@ def validar_cedula_publico(
     Valida cédula (formato V/E/J + dígitos), existencia en clientes y un único préstamo APROBADO
     (misma regla que la importación a la tabla pagos).
 
-    Público, sin auth. Rate limit: 30 req/min por IP. Retorna nombre y correo enmascarado si ok.
-    Sin límite cuando origen=infopagos y la petición es interna autenticada (staff).
+    Público, sin auth. Rate limit: 30 req/min por IP. Retorna nombre y correo enmascarados si ok.
+    Sin límite y con nombre completo cuando origen=infopagos y la petición es interna autenticada (staff).
     """
     ip = get_client_ip(request)
-    if not (
-        (origen or "").strip().lower() == "infopagos"
-        and _is_internal_staff_request(request)
-    ):
+    interno = (origen or "").strip().lower() == "infopagos" and _is_internal_staff_request(
+        request, db
+    )
+    if not interno:
         check_rate_limit_validar_cedula(ip)
 
     if not cedula or not cedula.strip():
@@ -723,10 +740,12 @@ def validar_cedula_publico(
     if not cedula_lookup:
         return ValidarCedulaResponse(ok=False, error="Formato de cédula no reconocido.")
 
-    if _cobros_public_otp_required(origen, request):
+    verificado = interno
+    if _cobros_public_otp_required(interno):
         token_err = _validar_bearer_cobros_public(request, cedula_lookup)
         if token_err:
             return ValidarCedulaResponse(ok=False, error=token_err)
+        verificado = True
 
     cliente = db.execute(
         select(Cliente).where(expr_cedula_normalizada_para_comparar(Cliente.cedula) == cedula_lookup)
@@ -751,8 +770,8 @@ def validar_cedula_publico(
     email = (cliente.email or "").strip()
     return ValidarCedulaResponse(
         ok=True,
-        # Flujo público de cobros: mostrar nombre nominal validado por cédula.
-        nombre=nombre,
+        # Sin verificación, solo una referencia enmascarada del titular.
+        nombre=nombre if verificado else _mask_nombre(nombre),
         email_enmascarado=_mask_email(email),
         puede_reportar_bs=puede_bs,
         fuente_tasa_cambio_lista_bs=fuente_lb,
@@ -902,7 +921,7 @@ async def enviar_reporte_publico(
         return EnviarReporteResponse(ok=False, error=val.get("error", "Cédula inválida."))
 
     cedula_lookup = val.get("valor_formateado", "").replace("-", "")
-    if _cobros_public_otp_required(None, request):
+    if _cobros_public_otp_required(False):
         token_err = _validar_bearer_cobros_public(request, cedula_lookup)
         if token_err:
             return EnviarReporteResponse(ok=False, error=token_err)
@@ -1222,11 +1241,13 @@ async def enviar_reporte_infopagos(
     cuando aplique, recibo al email del deudor y token de descarga para el colaborador; si no,
     estado en revisión manual en Pagos reportados — sin recibo ni correo hasta aprobación.
     """
-    if not _is_internal_staff_request(request):
+    staff = _internal_staff_user(request, db)
+    if staff is None:
         raise HTTPException(
             status_code=401,
             detail="Acceso interno requerido para este endpoint.",
         )
+    enforce_write_permission(staff.rol, request.method, request.url.path)
     ip = get_client_ip(request)
     if contact_website and str(contact_website).strip():
         logger.warning("[INFOPAGOS] Honeypot activado desde IP %s", ip)
