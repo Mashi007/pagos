@@ -66,7 +66,11 @@ export function esCodigoDcmeMercantil(s: string): boolean {
 /** Serial Mercantil 740087 + 9 digitos (15) desde cualquier fragmento OCR. */
 export function extraerSerialMercantil7400(texto: string): string {
   if (!texto) return ''
-  const compact = texto.replace(/\D/g, '')
+  // Un Id. de orden Binance (ej. 4740087…) puede contener 740087 y no es Mercantil.
+  const sinIdsBinance = texto.replace(/\d+/g, run =>
+    run.length >= 16 && run.length <= 19 && !run.startsWith('7400') ? ' ' : run
+  )
+  const compact = sinIdsBinance.replace(/\D/g, '')
   const m15 = compact.match(/740087\d{9}/)
   return m15 ? m15[0] : ''
 }
@@ -94,6 +98,9 @@ export function numeroOperacionOcrParaReescaneo(
     Partial<Pick<EscanerInfopagosSugerencia, 'notas_modelo'>>
 ): string {
   const raw = (sugerencia.numero_operacion || '').trim()
+  if (/binance/i.test(sugerencia.institucion_financiera || '')) {
+    return raw && !esNumeroDocumentoSinteticoOcrInvalido(raw) ? raw : ''
+  }
   const aux = `${raw}\n${(sugerencia.notas_modelo || '').trim()}`
   const serial =
     extraerSerialMercantil7400(raw) || extraerSerialMercantil7400(aux)

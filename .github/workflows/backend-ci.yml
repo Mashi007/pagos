@@ -71,4 +71,4 @@ jobs:
         run: python scripts/ci_bootstrap_db.py
 
       - name: Pytest (pagos_gmail)
-        run: pytest tests/test_pagos_gmail.py -q --tb=short
+        run: pytest tests/test_pagos_gmail.py tests/test_binance_id_orden_serial.py -q --tb=short

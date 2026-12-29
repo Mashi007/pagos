@@ -348,9 +348,11 @@ def _procesar_serial_ocr_post_gemini(
         return ""
     if es_falso_serial_imagen_archivo(s):
         return ""
+    inst = (institucion or "").strip()
+    if _es_institucion_binance(inst):
+        return sanitizar_numero_operacion_comprobante(s, institucion=inst)[:100]
     cleaned = sanitizar_numero_operacion_comprobante(s)[:100]
     aux = f"{s}\n{notas}"
-    inst = (institucion or "").strip()
     cleaned = corregir_numero_operacion_mercantil(
         cleaned, institucion=inst, texto_auxiliar=aux
     )[:100]
@@ -1057,6 +1059,36 @@ def _es_institucion_mercantil(institucion: str) -> bool:
     return "mercantil" in (institucion or "").strip().lower()
 
 
+def _es_institucion_binance(institucion: Optional[str]) -> bool:
+    return "binance" in (institucion or "").strip().lower()
+
+
+# Id. de orden Binance Pay: 16-19 dígitos (típico 18). El prefijo crece con el tiempo
+# (42x, 43x, 45x, 474…), así que no se valida por prefijo fijo. Un ID como
+# 474000759946477568 contiene «7400» y no es un serial Mercantil.
+_BINANCE_ID_ORDEN_MIN_DIGITOS = 16
+_BINANCE_ID_ORDEN_MAX_DIGITOS = 19
+_BINANCE_ID_ORDEN_EN_TEXTO_RE = re.compile(r"(?<!\d)\d{16,19}(?!\d)")
+
+
+def parece_id_orden_binance(num_op: str) -> bool:
+    """True si el valor es un único identificador largo con forma de Id. de orden Binance."""
+    base = (num_op or "").split("§CD:", 1)[0].strip()
+    return (
+        base.isdigit()
+        and _BINANCE_ID_ORDEN_MIN_DIGITOS <= len(base) <= _BINANCE_ID_ORDEN_MAX_DIGITOS
+        and not base.startswith("7400")
+    )
+
+
+def _sin_ids_orden_binance(texto: str) -> str:
+    """Quita IDs largos tipo Binance antes de buscar un serial Mercantil incrustado."""
+    return _BINANCE_ID_ORDEN_EN_TEXTO_RE.sub(
+        lambda m: m.group(0) if m.group(0).startswith("7400") else " ",
+        texto,
+    )
+
+
 def digitos_serial_mercantil(num_op: str) -> str:
     return re.sub(r"\D", "", (num_op or "").strip())
 
@@ -1162,7 +1194,9 @@ def extraer_serial_mercantil_7400(texto: str) -> str:
     """Serial Mercantil (740087 + 9 dígitos = 15) desde cualquier fragmento OCR."""
     if not texto:
         return ""
-    compact = _deduplicar_digitos_repetidos(re.sub(r"\D", "", texto))
+    compact = _deduplicar_digitos_repetidos(
+        re.sub(r"\D", "", _sin_ids_orden_binance(texto))
+    )
     if not compact:
         return ""
     m15 = _MERCANTIL_SERIAL_15_RE.search(compact)
@@ -1199,6 +1233,10 @@ def corregir_numero_operacion_mercantil(
     (etiqueta «Serial:» en la tira), no el código guionado DCME del validador.
     """
     op_norm = sanitizar_numero_operacion_comprobante(num_op) if num_op else ""
+    if _es_institucion_binance(institucion) or (
+        parece_id_orden_binance(op_norm) and not _es_institucion_mercantil(institucion)
+    ):
+        return op_norm
     serial_op = extraer_serial_mercantil_7400(op_norm) if op_norm else ""
     serial_aux = extraer_serial_mercantil_7400(texto_auxiliar) if texto_auxiliar else ""
     serial = serial_op or serial_aux
@@ -1272,6 +1310,8 @@ def _preferir_serial_mercantil_largo(s: str) -> str:
     """
     if not s:
         return s
+    if parece_id_orden_binance(s):
+        return s
     compact_digits = re.sub(r"\D", "", s)
     if compact_digits.startswith("7400") and len(compact_digits) > 15:
         canon = extraer_serial_mercantil_7400(compact_digits)
@@ -1281,6 +1321,8 @@ def _preferir_serial_mercantil_largo(s: str) -> str:
     if not serial_runs:
         return s
     best = extraer_serial_mercantil_7400(compact_digits)
+    if not best:
+        return s
     low = s.lower()
     if "dcme" in low or re.search(r"\d{4}-\d{8}-", s) or len(compact_digits) > 15:
         return best
@@ -1368,7 +1410,8 @@ def sanitizar_numero_operacion_comprobante(
         elif _parecen_ref_serial_bnc_concatenados(digits_only):
             s = right if re.fullmatch(r"\d+", compact) else s[half:]
 
-    s = _preferir_serial_mercantil_largo(s)
+    if not _es_institucion_binance(institucion):
+        s = _preferir_serial_mercantil_largo(s)
     if sufijo_visto_admin:
         max_base = max(0, 100 - len(sufijo_visto_admin))
         if len(s) > max_base:
@@ -1608,9 +1651,13 @@ def referencia_duplicada_en_memoria_o_bd(
     return False
 
 
-def normalizar_campos_gemini_gmail(fields: Dict[str, str]) -> Dict[str, str]:
+def normalizar_campos_gemini_gmail(
+    fields: Dict[str, str], *, institucion: str = ""
+) -> Dict[str, str]:
     """Normaliza monto/fecha/referencia extraidos por Gemini antes de validar plantillas Gmail."""
-    out = aplicar_reglas_ocr_post_gemini(dict(fields), perfil="gmail")
+    out = aplicar_reglas_ocr_post_gemini(
+        dict(fields), perfil="gmail", institucion=institucion
+    )
     fecha_borrosa = bool(out.pop("_ocr_fecha_borroso", False))
     out.pop("_ocr_serial_borroso", None)
     out.pop("_ocr_monto_borroso", None)
