@@ -23,7 +23,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.deps import require_admin
 from app.core.email_config_holder import update_from_api
+from app.schemas.auth import UserResponse
 from app.core.email_phases import FASE_CONFIG_GUARDADO, log_phase
 from app.models.configuracion import Configuracion
 from app.api.v1.endpoints.email_config_validacion import validar_config_email_para_guardar
@@ -152,7 +154,10 @@ def _persist_email_config(db: Session) -> None:
 
 
 @router.get("/configuracion")
-def get_email_configuracion(db: Session = Depends(get_db)):
+def get_email_configuracion(
+    db: Session = Depends(get_db),
+    _admin: UserResponse = Depends(require_admin),
+):
     """Devuelve la configuracion de email (SMTP + IMAP + contactos tickets). No expone contrasenas en texto plano."""
     _load_email_config_from_db(db)
     _sync_stub_from_settings()

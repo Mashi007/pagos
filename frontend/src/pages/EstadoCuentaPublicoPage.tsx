@@ -230,39 +230,106 @@ function comprobantePuedeMostrarMiniatura(url: string): boolean {
   }
 }
 
-/** Anexa JWT recibo a URLs del endpoint público de comprobante (``<img src>`` no envía Authorization). */
-function urlComprobanteConToken(url: string, token: string | null): string {
-  const t = (token || '').trim()
-  if (!t) return url
+function esComprobantePublico(url: string): boolean {
   try {
-    const u = new URL(url)
-    if (!u.pathname.includes('/estado-cuenta/public/comprobante-imagen'))
-      return url
-    u.searchParams.set('token', t)
-    return u.toString()
+    return new URL(url).pathname.includes(
+      '/estado-cuenta/public/comprobante-imagen'
+    )
   } catch {
-    return url
+    return false
   }
 }
 
-function ComprobanteMiniatura({ url }: { url: string }) {
+async function blobComprobanteConToken(
+  url: string,
+  token: string | null
+): Promise<string> {
+  const t = (token || '').trim()
+  if (!t || !esComprobantePublico(url)) return url
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${t}` },
+    credentials: 'same-origin',
+  })
+  if (!res.ok) throw new Error(`http_${res.status}`)
+  return URL.createObjectURL(await res.blob())
+}
+
+function ComprobanteMiniatura({
+  url,
+  token,
+}: {
+  url: string
+  token: string | null
+}) {
   const [ocultar, setOcultar] = useState(false)
-  if (ocultar || !comprobantePuedeMostrarMiniatura(url)) return null
+  const [src, setSrc] = useState<string | null>(
+    esComprobantePublico(url) ? null : url
+  )
+  useEffect(() => {
+    let blobUrl: string | null = null
+    let cancelado = false
+    if (!comprobantePuedeMostrarMiniatura(url)) return
+    if (!esComprobantePublico(url)) {
+      setSrc(url)
+      return
+    }
+    void blobComprobanteConToken(url, token)
+      .then((next) => {
+        if (cancelado) {
+          if (next.startsWith('blob:')) URL.revokeObjectURL(next)
+          return
+        }
+        blobUrl = next.startsWith('blob:') ? next : null
+        setSrc(next)
+      })
+      .catch(() => {
+        if (!cancelado) setOcultar(true)
+      })
+    return () => {
+      cancelado = true
+      if (blobUrl) URL.revokeObjectURL(blobUrl)
+    }
+  }, [url, token])
+  if (ocultar || !comprobantePuedeMostrarMiniatura(url) || !src) return null
   return (
     <a
-      href={url}
+      href={src}
       target="_blank"
       rel="noopener noreferrer"
       className="mb-2 block overflow-hidden rounded-lg border border-slate-200 bg-white"
     >
       <img
-        src={url}
+        src={src}
         alt="Vista previa del comprobante"
         className="mx-auto max-h-48 w-full object-contain"
         loading="lazy"
         onError={() => setOcultar(true)}
       />
     </a>
+  )
+}
+
+function EnlaceComprobante({
+  url,
+  token,
+}: {
+  url: string
+  token: string | null
+}) {
+  return (
+    <button
+      type="button"
+      className="inline-flex text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800"
+      onClick={() => {
+        void blobComprobanteConToken(url, token)
+          .then((next) => {
+            window.open(next, '_blank', 'noopener,noreferrer')
+          })
+          .catch(() => undefined)
+      }}
+    >
+      Ver comprobante
+    </button>
   )
 }
 
@@ -1163,7 +1230,6 @@ function EstadoCuentaPublicoPage() {
                 </p>
                 <ul className="space-y-4">
                   {comprobantesPagos.map((c, i) => {
-                    const urlComp = urlComprobanteConToken(c.url, reciboToken)
                     return (
                       <li
                         key={`${c.pago_id ?? 'p'}-${i}`}
@@ -1178,15 +1244,8 @@ function EstadoCuentaPublicoPage() {
                             .filter(Boolean)
                             .join(' · ')}
                         </p>
-                        <ComprobanteMiniatura url={urlComp} />
-                        <a
-                          href={urlComp}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800"
-                        >
-                          Ver comprobante
-                        </a>
+                        <ComprobanteMiniatura url={c.url} token={reciboToken} />
+                        <EnlaceComprobante url={c.url} token={reciboToken} />
                       </li>
                     )
                   })}

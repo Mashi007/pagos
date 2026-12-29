@@ -46,6 +46,8 @@ import {
 import { NOTIFICACIONES_QUERY_KEYS } from '../../queries/notificaciones'
 import { toast } from 'sonner'
 import { getErrorMessage } from '../../types/errors'
+import { useAuth } from '../../hooks/useAuth'
+import { isAdminRole } from '../../utils/rol'
 
 export const RECIBOS_CONFIG_EMAIL_CUENTAS_QUERY_KEY = [
   'notificaciones',
@@ -158,9 +160,12 @@ function SwitchPill({
 
 export function ConfiguracionRecibos({ emergencyResetSeq = 0 }: Props) {
   const qc = useQueryClient()
+  const { user } = useAuth()
+  const puedeVerCuentasCorreo = isAdminRole(user?.rol)
   const { data, isFetching, refetch, isError, error, isPending } = useQuery({
     queryKey: RECIBOS_CONFIG_EMAIL_CUENTAS_QUERY_KEY,
     queryFn: () => emailCuentasApi.get(),
+    enabled: puedeVerCuentasCorreo,
   })
 
   const [emailActivoRecibos, setEmailActivoRecibos] = useState(true)

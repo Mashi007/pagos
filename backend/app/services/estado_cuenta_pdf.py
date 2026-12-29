@@ -335,7 +335,10 @@ def generar_pdf_estado_cuenta(
             pago_row_id = pr.get("pago_id")
             puede_rec = bool(pago_row_id and base_url and recibo_token)
             if puede_rec:
-                url_r = f"{base_url}/api/v1/estado-cuenta/public/recibo-pago?token={recibo_token}&pago_id={pago_row_id}"
+                url_r = (
+                    f"{base_url}/api/v1/estado-cuenta/public/recibo-pago-abrir"
+                    f"?pago_id={pago_row_id}#t={recibo_token}"
+                )
                 url_r_esc = str(url_r).replace("&", "&amp;")
                 rec_cell = Paragraph(
                     f'<a href="{url_r_esc}" color="{COLOR_ACCENT}">Ver recibo</a>',
@@ -800,7 +803,10 @@ def generar_pdf_estado_cuenta(
             pago_id = r.get("id", "")
             if base_url and pago_id:
                 if recibo_token:
-                    url = f"{base_url}/api/v1/cobros/public/recibo?token={recibo_token}&pago_id={pago_id}"
+                    url = (
+                        f"{base_url}/api/v1/cobros/public/recibo-abrir"
+                        f"?pago_id={pago_id}#t={recibo_token}"
+                    )
                 else:
                     url = f"{base_url}/api/v1/cobros/pagos-reportados/{pago_id}/recibo.pdf"
                 link_cell = Paragraph(

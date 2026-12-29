@@ -208,6 +208,42 @@ def test_politica_de_escritura():
     assert canonical_rol("algo-raro") == "viewer"
 
 
+def test_lectura_usuarios_y_correo_solo_admin(client, staff):
+    rutas = (
+        "/api/v1/usuarios",
+        "/api/v1/usuarios/kpis",
+        "/api/v1/configuracion/email/configuracion",
+        "/api/v1/configuracion/email/cuentas",
+    )
+    for path in rutas:
+        assert client.get(path, headers=staff["viewer"]).status_code == 403, path
+        assert client.get(path, headers=staff["operator"]).status_code == 403, path
+        assert client.get(path, headers=staff["admin"]).status_code == 200, path
+
+
+def test_recibo_publico_rechaza_token_en_query(client):
+    r = client.get(
+        "/api/v1/estado-cuenta/public/recibo-cuota",
+        params={"prestamo_id": 1, "cuota_id": 1, "token": "jwt-en-url"},
+    )
+    assert r.status_code == 401
+    r = client.get(
+        "/api/v1/estado-cuenta/public/recibo-pago",
+        params={"pago_id": 1, "token": "jwt-en-url"},
+    )
+    assert r.status_code == 401
+    r = client.get(
+        "/api/v1/estado-cuenta/public/comprobante-imagen",
+        params={"pago_id": 1, "comprobante_id": "a" * 32, "token": "jwt-en-url"},
+    )
+    assert r.status_code == 401
+    r = client.get(
+        "/api/v1/cobros/public/recibo",
+        params={"pago_id": 1, "token": "jwt-en-url"},
+    )
+    assert r.status_code == 401
+
+
 def test_auditoria_oculta_claves_de_configuracion():
     campos = ("openai_api_key", "openrouter_api_key", "google_oauth_client_secret", "google_credentials_json")
     valores = {campo: f"valor-ficticio-{n}" for n, campo in enumerate(campos)}

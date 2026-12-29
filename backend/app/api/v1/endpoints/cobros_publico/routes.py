@@ -16,7 +16,7 @@ from time import perf_counter
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request, Query, BackgroundTasks
-from fastapi.responses import Response
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import select, and_
@@ -1193,6 +1193,55 @@ async def enviar_reporte_publico(
             ok=False,
             error="No se pudo procesar el reporte. Intente de nuevo o contacte por WhatsApp 424-4579934.",
         )
+
+
+@router.get("/recibo-abrir.js", include_in_schema=False, name="cobros_recibo_abrir_js")
+def get_recibo_abrir_js():
+    js = (
+        "(function(){"
+        'var msg=document.getElementById("recibo-abrir-msg");'
+        'var pago=document.body.getAttribute("data-pago-id")||"";'
+        'var h=window.location.hash||"";'
+        'if(h.charAt(0)==="#"){h=h.slice(1);}'
+        'var token="";'
+        'if(h.indexOf("t=")===0){token=decodeURIComponent(h.slice(2).split("&")[0]);}'
+        'if(!pago||!token){if(msg){msg.textContent="Enlace inválido o incompleto.";}return;}'
+        'var pdfUrl;'
+        'try{pdfUrl=new URL("recibo",window.location.href);}catch(e){'
+        'if(msg){msg.textContent="No se pudo preparar el enlace.";}return;}'
+        'pdfUrl.searchParams.set("pago_id",pago);'
+        'fetch(pdfUrl.toString(),{method:"GET",headers:{Authorization:"Bearer "+token},credentials:"same-origin"})'
+        '.then(function(r){if(!r.ok){throw new Error("http_"+r.status);}return r.blob();})'
+        '.then(function(blob){var u=URL.createObjectURL(blob);window.location.replace(u);})'
+        '.catch(function(){if(msg){msg.textContent="No se pudo abrir el recibo. Puede haber expirado; solicite un nuevo código.";}});'
+        "})();"
+    )
+    return Response(
+        content=js,
+        media_type="application/javascript; charset=utf-8",
+    )
+
+
+@router.get("/recibo-abrir", response_class=HTMLResponse)
+def get_recibo_abrir_page(
+    request: Request,
+    pago_id: int = Query(..., description="ID del pago reportado"),
+):
+    """Abre el recibo leyendo el JWT en #t= y pidiéndolo con Authorization."""
+    script_src = request.url_for("cobros_recibo_abrir_js")
+    html = f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Recibo</title>
+<script defer src="{script_src}"></script>
+</head>
+<body data-pago-id="{pago_id}">
+<p id="recibo-abrir-msg">Abriendo recibo...</p>
+</body>
+</html>"""
+    return HTMLResponse(content=html)
 
 
 @router.get("/recibo")

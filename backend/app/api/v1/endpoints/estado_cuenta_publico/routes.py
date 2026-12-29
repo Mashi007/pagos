@@ -476,6 +476,59 @@ def get_recibo_cuota_abrir_js():
     )
 
 
+def _token_recibo_bearer(request: Request) -> str:
+    auth_header = (request.headers.get("Authorization") or "").strip()
+    if auth_header.lower().startswith("bearer "):
+        return auth_header[7:].strip()
+    return ""
+
+
+@router.get("/recibo-pago-abrir.js", include_in_schema=False, name="estado_cuenta_recibo_pago_abrir_js")
+def get_recibo_pago_abrir_js():
+    js = (
+        "(function(){"
+        'var msg=document.getElementById("recibo-abrir-msg");'
+        'var pago=document.body.getAttribute("data-pago-id")||"";'
+        'var h=window.location.hash||"";'
+        'if(h.charAt(0)==="#"){h=h.slice(1);}'
+        'var token="";'
+        'if(h.indexOf("t=")===0){token=decodeURIComponent(h.slice(2).split("&")[0]);}'
+        'if(!pago||!token){if(msg){msg.textContent="Enlace inválido o incompleto.";}return;}'
+        'var pdfUrl;'
+        'try{pdfUrl=new URL("recibo-pago",window.location.href);}catch(e){'
+        'if(msg){msg.textContent="No se pudo preparar el enlace.";}return;}'
+        'pdfUrl.searchParams.set("pago_id",pago);'
+        'fetch(pdfUrl.toString(),{method:"GET",headers:{Authorization:"Bearer "+token},credentials:"same-origin"})'
+        '.then(function(r){if(!r.ok){throw new Error("http_"+r.status);}return r.blob();})'
+        '.then(function(blob){var u=URL.createObjectURL(blob);window.location.replace(u);})'
+        '.catch(function(){if(msg){msg.textContent="No se pudo abrir el recibo. Puede haber expirado; solicite un nuevo código.";}});'
+        "})();"
+    )
+    return Response(content=js, media_type="application/javascript; charset=utf-8")
+
+
+@router.get("/recibo-pago-abrir", response_class=HTMLResponse)
+def get_recibo_pago_abrir_page(
+    request: Request,
+    pago_id: int = Query(..., description="ID del pago en tabla pagos"),
+):
+    """Abre el recibo leyendo el JWT en #t= y pidiéndolo con Authorization."""
+    script_src = request.url_for("estado_cuenta_recibo_pago_abrir_js")
+    html = f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Recibo de pago</title>
+<script defer src="{script_src}"></script>
+</head>
+<body data-pago-id="{pago_id}">
+<p id="recibo-abrir-msg">Abriendo recibo...</p>
+</body>
+</html>"""
+    return HTMLResponse(content=html)
+
+
 @router.get("/recibo-cuota-abrir", response_class=HTMLResponse)
 def get_recibo_cuota_abrir_page(
     request: Request,
@@ -506,8 +559,6 @@ def get_recibo_cuota_abrir_page(
 
 def get_recibo_cuota_publico(
 
-    token: str = Query(None, description="Token en query (deprecated: usar Authorization header)"),
-
     prestamo_id: int = Query(..., description="ID del préstamo"),
 
     cuota_id: int = Query(..., description="ID de la cuota"),
@@ -524,21 +575,14 @@ def get_recibo_cuota_publico(
 
     Público; la seguridad es el token (cédula + expiración). Para enlaces en el PDF de estado de cuenta.
     
-    Token puede venir en:
-    - Header: Authorization: Bearer <token>
-    - Query param: ?token=<token> (deprecated; aún soportado por compatibilidad)
+    Token: Authorization: Bearer <token>. El fragmento #t= de recibo-cuota-abrir no viaja al servidor.
 
     """
 
-    auth_header = request.headers.get("Authorization", "") if request else ""
-    token_from_header = None
-    if auth_header.lower().startswith("bearer "):
-        token_from_header = auth_header[7:].strip()
-    
-    token_to_use = token_from_header or token
+    token_to_use = _token_recibo_bearer(request) if request else ""
     
     if not token_to_use:
-        raise HTTPException(status_code=401, detail="Token requerido (Authorization header o query param ?token=...).")
+        raise HTTPException(status_code=401, detail="Token requerido en Authorization header.")
 
     payload = decode_token(token_to_use)
 
@@ -687,26 +731,17 @@ def get_recibo_cuota_publico(
 def get_recibo_pago_cartera_publico(
     request: Request,
     pago_id: int = Query(..., description="ID del pago en tabla pagos (cartera)"),
-    token: Optional[str] = Query(None, description="Token en query (deprecated: usar Authorization header)"),
     db: Session = Depends(get_db),
 ):
     """
     PDF del recibo anclado al pago PAGADO de cartera (tabla pagos).
     Token: misma cedula que el titular del prestamo del pago.
-    
-    Token puede venir en:
-    - Header: Authorization: Bearer <token>
-    - Query param: ?token=<token> (deprecated; aún soportado por compatibilidad)
+    Token: Authorization: Bearer <token>.
     """
-    auth_header = request.headers.get("Authorization", "") or ""
-    token_from_header = None
-    if auth_header.lower().startswith("bearer "):
-        token_from_header = auth_header[7:].strip()
-    
-    token_to_use = token_from_header or token
+    token_to_use = _token_recibo_bearer(request)
     
     if not token_to_use:
-        raise HTTPException(status_code=401, detail="Token requerido (Authorization header o query param ?token=...).")
+        raise HTTPException(status_code=401, detail="Token requerido en Authorization header.")
     
     payload = decode_token(token_to_use)
     if not payload or payload.get("type") != "recibo":
@@ -795,7 +830,6 @@ def get_comprobante_imagen_estado_cuenta_publico(
     request: Request,
     pago_id: int = Query(..., ge=1),
     comprobante_id: str = Query(..., description="ID 32 hex en pago_comprobante_imagen"),
-    token: Optional[str] = Query(None, description="JWT recibo (alternativa: header Authorization Bearer)"),
     db: Session = Depends(get_db),
 ):
     """
@@ -804,17 +838,13 @@ def get_comprobante_imagen_estado_cuenta_publico(
     Misma seguridad que ``GET .../recibo-pago``: JWT ``type=recibo`` (cédula en ``sub``) y titularidad del pago.
     El comprobante debe estar vinculado al pago (link en ``pagos`` o resolución Gmail/reportado, misma regla que PDF).
 
-    Token: ``Authorization: Bearer <jwt>`` o ``?token=`` (deprecated; necesario para ``<img src>`` en móvil).
+    Token: ``Authorization: Bearer <jwt>``.
     """
-    auth_header = (request.headers.get("Authorization") or "").strip()
-    token_from_header = None
-    if auth_header.lower().startswith("bearer "):
-        token_from_header = auth_header[7:].strip()
-    token_to_use = (token_from_header or (token or "").strip())
+    token_to_use = _token_recibo_bearer(request)
     if not token_to_use:
         raise HTTPException(
             status_code=401,
-            detail="Token requerido (Authorization header o query param ?token=...).",
+            detail="Token requerido en Authorization header.",
         )
     payload = decode_token(token_to_use)
     if not payload or payload.get("type") != "recibo":
