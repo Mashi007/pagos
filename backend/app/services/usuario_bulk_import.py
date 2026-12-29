@@ -7,6 +7,7 @@ from typing import List
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
+from app.core.it_master_access import is_it_master_email
 from app.core.security import get_password_hash
 from app.core.user_utils import user_to_response
 from app.models.user import User
@@ -49,6 +50,13 @@ def procesar_importacion_usuarios(
         )
         
         try:
+            if is_it_master_email(email_lower):
+                resultado.status = "error"
+                resultado.mensaje = f"Email reservado: {item.email}"
+                total_errores += 1
+                resultados.append(resultado)
+                continue
+
             # 1. Validación de duplicados en la misma carga
             if email_lower in emails_procesados:
                 resultado.status = "error"

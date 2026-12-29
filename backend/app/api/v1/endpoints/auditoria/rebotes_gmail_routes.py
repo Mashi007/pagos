@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import require_admin
+from app.core.deps import require_admin, require_it_master
 from app.schemas.auth import UserResponse
 from app.services import auditoria_rebotes_gmail_service as svc
 
@@ -158,7 +158,7 @@ def listar_rebotes_gmail(
     )
 
 
-@router.get("/excel")
+@router.get("/excel", dependencies=[Depends(require_it_master)])
 def exportar_rebotes_gmail_excel(
     db: Session = Depends(get_db),
     _admin: UserResponse = Depends(require_admin),

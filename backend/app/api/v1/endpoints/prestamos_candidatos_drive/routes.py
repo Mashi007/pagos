@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_admin
+from app.core.deps import get_current_user, require_admin, require_it_master
 from app.schemas.auth import UserResponse
 from app.services.prestamo_candidatos_drive_actualizar import (
     actualizar_campos_candidato_drive,
@@ -60,7 +60,7 @@ def get_prestamos_candidatos_drive_snapshot(
 )
 def post_prestamos_candidatos_drive_guardar_validados_100(
     db: Session = Depends(get_db),
-    current_user: UserResponse = Depends(require_admin),
+    current_user: UserResponse = Depends(require_it_master),
 ):
     return ejecutar_guardar_candidatos_drive_validados_100(db, current_user=current_user)
 
@@ -76,7 +76,7 @@ class PrestamoCandidatoDriveGuardarFilaBody(BaseModel):
 def post_prestamos_candidatos_drive_guardar_fila(
     body: PrestamoCandidatoDriveGuardarFilaBody,
     db: Session = Depends(get_db),
-    current_user: UserResponse = Depends(require_admin),
+    current_user: UserResponse = Depends(require_it_master),
 ):
     return ejecutar_guardar_candidatos_drive_una_fila(
         db, current_user=current_user, sheet_row_number=body.sheet_row_number
@@ -102,7 +102,7 @@ class PrestamoCandidatoDriveActualizarCamposBody(BaseModel):
 def post_prestamos_candidatos_drive_actualizar_campos(
     body: PrestamoCandidatoDriveActualizarCamposBody,
     db: Session = Depends(get_db),
-    _: UserResponse = Depends(require_admin),
+    _: UserResponse = Depends(require_it_master),
 ):
     raw = body.model_dump(exclude={"id"}, exclude_unset=True)
     return actualizar_campos_candidato_drive(db, fila_id=body.id, campos=raw)

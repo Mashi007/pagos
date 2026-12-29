@@ -7,6 +7,7 @@ import {
 } from 'react'
 
 import { useSearchParams } from 'react-router-dom'
+import { SoloItMaster } from '../components/auth/SoloItMaster'
 
 import { motion } from 'framer-motion'
 
@@ -2508,6 +2509,7 @@ export function Notificaciones({ modulo = 'a1dia' }: NotificacionesProps) {
                               className="rounded border border-red-300 bg-white px-2 py-1 text-sm text-gray-900"
                             />
                           </div>
+                          <SoloItMaster>
                           <Button
                             type="button"
                             variant="outline"
@@ -2571,6 +2573,7 @@ export function Notificaciones({ modulo = 'a1dia' }: NotificacionesProps) {
                             )}
                             Auditoria de correos
                           </Button>
+                          </SoloItMaster>
                         </div>
                       ) : null}
                     </div>

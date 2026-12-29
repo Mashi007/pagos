@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_it_master
 
 from app.models.pago_con_error import PagoConError
 from app.models.pago import Pago
@@ -833,7 +833,7 @@ def archivar_por_descarga(
 
 
 
-@router.get("/export", response_model=list)
+@router.get("/export", response_model=list, dependencies=[Depends(require_it_master)])
 
 def exportar_pagos_con_errores(
 

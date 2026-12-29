@@ -3,6 +3,7 @@
  * Sube Excel de cédulas (archivo finiquitos) y muestra el estado real en el sistema.
  */
 import { useMemo, useState } from 'react'
+import { SoloItMaster } from '../components/auth/SoloItMaster'
 import { Download, FileSpreadsheet, Loader2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -134,6 +135,7 @@ export function ConciliacionFiniquitosPage() {
                 )}
                 Comparar
               </Button>
+              <SoloItMaster>
               <Button
                 variant="outline"
                 onClick={exportar}
@@ -146,6 +148,7 @@ export function ConciliacionFiniquitosPage() {
                 )}
                 Descargar resultado
               </Button>
+              </SoloItMaster>
             </div>
           </div>
           {file ? (

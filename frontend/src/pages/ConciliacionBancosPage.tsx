@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { SoloItMaster } from '../components/auth/SoloItMaster'
 import {
   ArrowDownWideNarrow,
   ArrowUpWideNarrow,
@@ -1215,6 +1216,7 @@ export default function ConciliacionBancosPage() {
                   ? 'Conciliar BD historica'
                   : 'Conciliar Excel nuevo'}
             </Button>
+            <SoloItMaster>
             <Button
               variant="outline"
               onClick={handleExport}
@@ -1226,6 +1228,7 @@ export default function ConciliacionBancosPage() {
               <Download className="mr-2 h-4 w-4" />
               Reporte Excel
             </Button>
+            </SoloItMaster>
           </div>
 
           {fuenteExtracto === 'historica' &&

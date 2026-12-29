@@ -32,6 +32,7 @@ import React, {
   useMemo,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { SoloItMaster } from '../components/auth/SoloItMaster'
 
 import { useNavigate, useLocation } from 'react-router-dom'
 
@@ -2447,6 +2448,7 @@ export default function CobrosPagosReportadosPage() {
                   </>
                 )}
               </Button>
+              <SoloItMaster>
               <Button
                 type="button"
                 variant="secondary"
@@ -2469,6 +2471,7 @@ export default function CobrosPagosReportadosPage() {
                   </>
                 )}
               </Button>
+              </SoloItMaster>
             </div>
           </CardContent>
         </Card>

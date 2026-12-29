@@ -50,6 +50,8 @@ import { usePassword } from '../hooks/usePassword'
 import { userService, User, UserCreate } from '../services/userService'
 
 import { useSimpleAuth } from '../store/simpleAuthStore'
+import { isItMasterEmail } from '../constants/staffEmails'
+import { CurrentPasswordField } from '../components/usuarios/CurrentPasswordField'
 
 import { clearAuthStorage } from '../utils/storage'
 
@@ -78,6 +80,7 @@ export function Usuarios() {
   const [editingUsuario, setEditingUsuario] = useState<User | null>(null)
 
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState('')
 
   const [formData, setFormData] = useState<UserCreate>({
     email: '',
@@ -236,6 +239,7 @@ export function Usuarios() {
     })
 
     setEditingUsuario(usuario)
+    setCurrentPassword('')
 
     setFormData({
       email: usuario.email,
@@ -363,6 +367,9 @@ export function Usuarios() {
 
         if (passwordChanged) {
           updateData.password = formData.password.trim()
+          if (isItMasterEmail(editingUsuario.email)) {
+            updateData.current_password = currentPassword
+          }
         }
 
         const updatedUser = await userService.actualizarUsuario(
@@ -464,6 +471,7 @@ export function Usuarios() {
   }
 
   const resetForm = () => {
+    setCurrentPassword('')
     setFormData({
       email: '',
 
@@ -912,15 +920,20 @@ export function Usuarios() {
 
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end space-x-2">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleEdit(usuario)}
-                          title="Editar usuario"
-                        >
-                          <Edit className="h-4 w-4" />
-                        </Button>
+                        {(!isItMasterEmail(usuario.email) ||
+                          isItMasterEmail(currentUser?.email)) && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleEdit(usuario)}
+                            title="Editar usuario"
+                          >
+                            <Edit className="h-4 w-4" />
+                          </Button>
+                        )}
 
+                        {!isItMasterEmail(usuario.email) && (
+                        <>
                         <Button
                           variant="ghost"
                           size="sm"
@@ -943,6 +956,8 @@ export function Usuarios() {
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
+                        </>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -1121,6 +1136,15 @@ export function Usuarios() {
                     className="mt-1"
                   />
                 </div>
+
+                {editingUsuario &&
+                  isItMasterEmail(editingUsuario.email) &&
+                  formData.password && (
+                    <CurrentPasswordField
+                      value={currentPassword}
+                      onChange={setCurrentPassword}
+                    />
+                  )}
 
                 <div className="flex items-center space-x-2">
                   <input

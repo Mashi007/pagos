@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { SoloItMaster } from '../components/auth/SoloItMaster'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -804,6 +805,7 @@ export default function NotificacionesClientesDrive() {
               />
               Actualizar lista
             </Button>
+            <SoloItMaster>
             <Button
               type="button"
               variant="outline"
@@ -824,6 +826,8 @@ export default function NotificacionesClientesDrive() {
                 ? 'Excel…'
                 : 'Excel no válidas'}
             </Button>
+            </SoloItMaster>
+            <SoloItMaster>
             <Button
               type="button"
               variant="outline"
@@ -842,6 +846,7 @@ export default function NotificacionesClientesDrive() {
               />
               {exportingModo === 'todos_candidatos' ? 'Excel…' : 'Excel todos'}
             </Button>
+            </SoloItMaster>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">

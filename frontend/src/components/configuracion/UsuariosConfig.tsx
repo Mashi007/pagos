@@ -39,9 +39,16 @@ import { User } from '../../types'
 import { toast } from 'react-hot-toast'
 
 import { apiClient } from '../../services/api'
+import { useSimpleAuth } from '../../store/simpleAuthStore'
+import { isItMasterEmail } from '../../constants/staffEmails'
+import { CurrentPasswordField } from '../usuarios/CurrentPasswordField'
 
 export default function UsuariosConfig() {
   const [usuarios, setUsuarios] = useState<User[]>([])
+  const { user: currentUser } = useSimpleAuth()
+  const [currentPassword, setCurrentPassword] = useState('')
+  const puedeEditar = (usuario: User) =>
+    !isItMasterEmail(usuario.email) || isItMasterEmail(currentUser?.email)
 
   const [loading, setLoading] = useState(false)
 
@@ -240,6 +247,9 @@ export default function UsuariosConfig() {
 
         if (formData.password) {
           updateData.password = formData.password
+          if (isItMasterEmail(editingUser.email)) {
+            updateData.current_password = currentPassword
+          }
         }
 
         await userService.actualizarUsuario(editingUser.id, updateData)
@@ -283,6 +293,7 @@ export default function UsuariosConfig() {
 
   const handleEdit = (usuario: User) => {
     setEditingUser(usuario)
+    setCurrentPassword('')
 
     setFormData({
       email: usuario.email.toLowerCase(), // Normalizar a minúsculas
@@ -607,6 +618,7 @@ export default function UsuariosConfig() {
                             <Eye className="h-4 w-4" />
                           </button>
 
+                          {puedeEditar(usuario) && (
                           <button
                             onClick={() => handleEdit(usuario)}
                             className="text-yellow-600 hover:text-yellow-900"
@@ -614,7 +626,9 @@ export default function UsuariosConfig() {
                           >
                             <Edit2 className="h-4 w-4" />
                           </button>
+                          )}
 
+                          {!isItMasterEmail(usuario.email) && (
                           <button
                             onClick={() => handleDelete(usuario)}
                             className="text-red-600 hover:text-red-900"
@@ -622,6 +636,7 @@ export default function UsuariosConfig() {
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -841,6 +856,15 @@ export default function UsuariosConfig() {
                   />
                 </div>
 
+                {editingUser &&
+                  isItMasterEmail(editingUser.email) &&
+                  formData.password && (
+                    <CurrentPasswordField
+                      value={currentPassword}
+                      onChange={setCurrentPassword}
+                    />
+                  )}
+
                 {/* Estado */}
 
                 <div className="flex items-center justify-between">
@@ -1058,6 +1082,7 @@ export default function UsuariosConfig() {
                   Cerrar
                 </Button>
 
+                {puedeEditar(viewingUser) && (
                 <Button
                   onClick={() => {
                     setShowViewModal(false)
@@ -1069,6 +1094,7 @@ export default function UsuariosConfig() {
                   <Edit2 className="mr-2 h-4 w-4" />
                   Editar
                 </Button>
+                )}
               </div>
             </div>
           </Card>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { SoloItMaster } from '../auth/SoloItMaster'
 
 import { Download, Loader2, Mail, Play, Trash2 } from 'lucide-react'
 
@@ -281,6 +282,7 @@ export function AuditoriaRebotesGmailTab() {
               )}
               Procesar ahora
             </Button>
+            <SoloItMaster>
             <Button
               variant="outline"
               onClick={() => void handleExcel()}
@@ -289,6 +291,7 @@ export function AuditoriaRebotesGmailTab() {
               <Download className="mr-2 h-4 w-4" />
               Descargar Excel
             </Button>
+            </SoloItMaster>
             <Button
               variant="destructive"
               onClick={() => void handleBorrarTodos()}

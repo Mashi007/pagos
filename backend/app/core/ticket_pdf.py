@@ -22,7 +22,8 @@ def generar_informe_pdf_ticket(
     Usa reportlab (misma dependencia que reportes/cobranzas).
     """
     from reportlab.lib.pagesizes import letter
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+    from reportlab.platypus import SimpleDocTemplate, Spacer
+    from app.utils.pdf_markup import Paragraph, pdf_text
     from reportlab.lib.styles import getSampleStyleSheet
 
     buf = io.BytesIO()
@@ -39,14 +40,14 @@ def generar_informe_pdf_ticket(
         else datetime.utcnow().strftime("%d/%m/%Y %H:%M")
     )
 
-    story.append(Paragraph(f"<b>ID:</b> {ticket_id}", styles["Normal"]))
-    story.append(Paragraph(f"<b>Título:</b> {titulo or '—'}", styles["Normal"]))
-    story.append(Paragraph(f"<b>Estado:</b> {estado or 'abierto'}", styles["Normal"]))
-    story.append(Paragraph(f"<b>Prioridad:</b> {prioridad or 'media'}", styles["Normal"]))
-    story.append(Paragraph(f"<b>Tipo:</b> {tipo or 'consulta'}", styles["Normal"]))
-    story.append(Paragraph(f"<b>Fecha de creación:</b> {fecha_str}", styles["Normal"]))
+    story.append(Paragraph(f"<b>ID:</b> {pdf_text(ticket_id)}", styles["Normal"]))
+    story.append(Paragraph(f"<b>Título:</b> {pdf_text(titulo or '—')}", styles["Normal"]))
+    story.append(Paragraph(f"<b>Estado:</b> {pdf_text(estado or 'abierto')}", styles["Normal"]))
+    story.append(Paragraph(f"<b>Prioridad:</b> {pdf_text(prioridad or 'media')}", styles["Normal"]))
+    story.append(Paragraph(f"<b>Tipo:</b> {pdf_text(tipo or 'consulta')}", styles["Normal"]))
+    story.append(Paragraph(f"<b>Fecha de creación:</b> {pdf_text(fecha_str)}", styles["Normal"]))
     if cliente_nombre:
-        story.append(Paragraph(f"<b>Cliente:</b> {cliente_nombre}", styles["Normal"]))
+        story.append(Paragraph(f"<b>Cliente:</b> {pdf_text(cliente_nombre)}", styles["Normal"]))
     story.append(Spacer(1, 12))
     story.append(Paragraph("<b>Descripción</b>", styles["Normal"]))
     # Escapar caracteres problemáticos para reportlab en descripción

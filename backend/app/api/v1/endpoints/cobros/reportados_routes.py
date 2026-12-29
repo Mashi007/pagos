@@ -28,7 +28,7 @@ from sqlalchemy.exc import ProgrammingError, OperationalError, IntegrityError
 from app.core.database import get_db
 from app.core.db_transient import run_db_with_transient_retry
 from app.core.documento import normalize_documento
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_it_master
 from app.services.cobros import infopagos_escaner_borrador_service as ieb
 from app.core.rate_limit_store import get_redis_client
 from app.api.v1.endpoints.pagos.pago_integridad_db import _integridad_error_pgcode_y_constraint
@@ -643,10 +643,12 @@ def list_duplicados_eliminados(
 @router.get(
     "/pagos-reportados/exportar-aprobados-correccion",
     summary="Exportar filas que fallan validadores (XLSX) y marcarlas como exportadas",
+    dependencies=[Depends(require_it_master)],
 )
 @router.get(
     "/pagos-reportados/exportar-aprobados-excel",
     summary="[Compat] Igual que exportar-aprobados-correccion",
+    dependencies=[Depends(require_it_master)],
     include_in_schema=False,
 )
 def exportar_pagos_aprobados_correccion(

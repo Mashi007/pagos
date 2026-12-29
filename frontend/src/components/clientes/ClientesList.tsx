@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { SoloItMaster } from '../auth/SoloItMaster'
 
 import { motion, AnimatePresence } from 'framer-motion'
 
@@ -573,6 +574,7 @@ export function ClientesList() {
             </Button>
 
             {showRevisarClientes && (
+              <SoloItMaster>
               <Button
                 variant="outline"
                 size="lg"
@@ -588,6 +590,7 @@ export function ClientesList() {
                 )}
                 Descargar Excel
               </Button>
+              </SoloItMaster>
             )}
 
             <div className="group relative">
@@ -676,6 +679,7 @@ export function ClientesList() {
                   Cerrar
                 </Button>
 
+                <SoloItMaster>
                 <Button
                   variant="outline"
                   size="sm"
@@ -690,6 +694,7 @@ export function ClientesList() {
                   )}
                   Descargar Excel
                 </Button>
+                </SoloItMaster>
               </div>
             </div>
 

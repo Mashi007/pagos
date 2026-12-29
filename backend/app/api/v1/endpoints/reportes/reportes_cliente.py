@@ -21,15 +21,16 @@ router = APIRouter(dependencies=[Depends(get_current_user)])
 
 def _generar_pdf_pendientes_cliente(cedula: str, nombre: str, cuotas: List[dict], total_pendiente: float) -> bytes:
     from reportlab.lib.pagesizes import letter
-    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Spacer
+    from app.utils.pdf_markup import Paragraph, pdf_text
     from reportlab.lib.styles import getSampleStyleSheet
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=letter)
     styles = getSampleStyleSheet()
     story = []
     story.append(Paragraph("Cuotas pendientes por cliente", styles["Title"]))
-    story.append(Paragraph(f"Cédula: {cedula}", styles["Normal"]))
-    story.append(Paragraph(f"Cliente: {nombre or '-'}", styles["Normal"]))
+    story.append(Paragraph(f"Cédula: {pdf_text(cedula)}", styles["Normal"]))
+    story.append(Paragraph(f"Cliente: {pdf_text(nombre or '-')}", styles["Normal"]))
     story.append(Paragraph(f"Total pendiente: {total_pendiente:.2f}", styles["Normal"]))
     story.append(Spacer(1, 12))
     if not cuotas:
@@ -92,15 +93,16 @@ def get_pendientes_cliente_pdf(cedula: str, db: Session = Depends(get_db)):
 
 def _generar_pdf_amortizacion_cliente(cedula: str, nombre: str, cuotas: List[dict]) -> bytes:
     from reportlab.lib.pagesizes import letter
-    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Spacer
+    from app.utils.pdf_markup import Paragraph, pdf_text
     from reportlab.lib.styles import getSampleStyleSheet
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=letter)
     styles = getSampleStyleSheet()
     story = []
     story.append(Paragraph("Tabla de amortización", styles["Title"]))
-    story.append(Paragraph(f"Cédula: {cedula}", styles["Normal"]))
-    story.append(Paragraph(f"Cliente: {nombre or '-'}", styles["Normal"]))
+    story.append(Paragraph(f"Cédula: {pdf_text(cedula)}", styles["Normal"]))
+    story.append(Paragraph(f"Cliente: {pdf_text(nombre or '-')}", styles["Normal"]))
     story.append(Spacer(1, 12))
     if not cuotas:
         story.append(Paragraph("No hay cuotas para este cliente.", styles["Normal"]))

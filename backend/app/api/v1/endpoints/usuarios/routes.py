@@ -16,7 +16,8 @@ from sqlalchemy import func
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_admin
-from app.core.security import get_password_hash
+from app.core.it_master_access import IT_MASTER_EMAIL, is_it_master_email
+from app.core.security import get_password_hash, verify_password
 from app.core.deps import invalidate_auth_user_cache
 from app.core.session_revocation import owner_for_user, revoke_all
 from app.core.user_utils import split_nombre_completo_para_api, user_to_response
@@ -36,6 +37,22 @@ _OPERATOR_ROL_DB_VARIANTS = (
     "operario",
     "operadora",
 )
+
+
+_IT_MASTER_PROTEGIDO = f"La cuenta {IT_MASTER_EMAIL} solo puede ser modificada por su titular."
+
+
+def _assert_puede_gestionar(admin: UserResponse, u: User) -> None:
+    if is_it_master_email(u.email) and not is_it_master_email(admin.email):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_IT_MASTER_PROTEGIDO)
+
+
+def _assert_email_no_reservado(email: str) -> None:
+    if is_it_master_email(email):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"El correo {IT_MASTER_EMAIL} está reservado y no puede asignarse.",
+        )
 
 
 def _listar_usuarios_impl(
@@ -195,6 +212,7 @@ def crear_usuario(
 ):
     """Crea un nuevo usuario. Solo administradores. Email debe ser único."""
     email = body.email.lower().strip()
+    _assert_email_no_reservado(email)
     
     # Validar email único
     if db.query(User).filter(User.email == email).first():
@@ -250,14 +268,35 @@ def actualizar_usuario(
     u = db.query(User).filter(User.id == user_id).first()
     if not u:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuario no encontrado")
+    _assert_puede_gestionar(admin, u)
 
     # Log de depuración
     if settings.DEBUG:
-        print(f"[DEBUG] Actualizando usuario {user_id}: {body.dict()}")
+        print(f"[DEBUG] Actualizando usuario {user_id}: {body.dict(exclude={'password', 'current_password'})}")
         print(f"[DEBUG] Rol recibido: '{body.rol}' (type: {type(body.rol)})")
+
+    if is_it_master_email(u.email):
+        if body.email is not None and not is_it_master_email(body.email):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"No se puede cambiar el correo de la cuenta {IT_MASTER_EMAIL}.",
+            )
+        if (body.rol is not None and body.rol != "admin") or body.is_active is False:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"La cuenta {IT_MASTER_EMAIL} debe permanecer activa con rol administrador.",
+            )
+        if body.password is not None and body.password.strip():
+            if not body.current_password or not verify_password(body.current_password, u.password_hash):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="La contraseña actual es incorrecta.",
+                )
 
     if body.email is not None:
         email = body.email.lower().strip()
+        if not is_it_master_email(u.email):
+            _assert_email_no_reservado(email)
         other = db.query(User).filter(User.email == email, User.id != user_id).first()
         if other:
             raise HTTPException(
@@ -316,6 +355,12 @@ def eliminar_usuario(
     u = db.query(User).filter(User.id == user_id).first()
     if not u:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuario no encontrado")
+    _assert_puede_gestionar(admin, u)
+    if is_it_master_email(u.email):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"La cuenta {IT_MASTER_EMAIL} no puede desactivarse.",
+        )
     u.is_active = False
     u.updated_at = datetime.utcnow()
     revoke_all(db, owner_for_user(u))
@@ -334,6 +379,7 @@ def activar_usuario(
     u = db.query(User).filter(User.id == user_id).first()
     if not u:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuario no encontrado")
+    _assert_puede_gestionar(admin, u)
     u.is_active = True
     u.updated_at = datetime.utcnow()
     db.commit()
@@ -351,6 +397,12 @@ def desactivar_usuario(
     u = db.query(User).filter(User.id == user_id).first()
     if not u:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuario no encontrado")
+    _assert_puede_gestionar(admin, u)
+    if is_it_master_email(u.email):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"La cuenta {IT_MASTER_EMAIL} no puede desactivarse.",
+        )
     u.is_active = False
     u.updated_at = datetime.utcnow()
     revoke_all(db, owner_for_user(u))

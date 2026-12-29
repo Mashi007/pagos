@@ -59,6 +59,7 @@ import { useCreatePrestamo, useUpdatePrestamo } from '../../hooks/usePrestamos'
 import { useSearchClientes } from '../../hooks/useClientes'
 
 import { usePermissions } from '../../hooks/usePermissions'
+import { transicionEstadoPrestamoPermitida } from '../../utils/estadoPrestamoPermisos'
 
 import { useConcesionariosActivos } from '../../hooks/useConcesionarios'
 
@@ -217,7 +218,8 @@ export function CrearPrestamoForm({
 
   const updatePrestamo = useUpdatePrestamo()
 
-  const { canEditPrestamo, canApprovePrestamo } = usePermissions()
+  const { canEditPrestamo, canApprovePrestamo, isItMaster } = usePermissions()
+  const montoBloqueadoItMaster = prestamo != null && !isItMaster
 
   // Cerrar con ESC
 
@@ -890,6 +892,11 @@ export function CrearPrestamoForm({
 
       if (!prestamo) {
         delete prestamoData.estado
+      } else if (montoBloqueadoItMaster) {
+        delete prestamoData.total_financiamiento
+        delete prestamoData.numero_cuotas
+        delete prestamoData.cuota_periodo
+        delete prestamoData.cliente_id
       }
 
       // fecha_aprobacion: datetime completo porque en BD es DateTime
@@ -1412,15 +1419,28 @@ export function CrearPrestamoForm({
                         <SelectValue placeholder="Estado" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="DRAFT">Borrador</SelectItem>
-                        <SelectItem value="EN_REVISION">En revisión</SelectItem>
-                        <SelectItem value="EVALUADO">Evaluado</SelectItem>
-                        <SelectItem value="APROBADO">Aprobado</SelectItem>
-                        <SelectItem value="LIQUIDADO">Liquidado</SelectItem>
-                        <SelectItem value="DESISTIMIENTO">
-                          Desistimiento
-                        </SelectItem>
-                        <SelectItem value="RECHAZADO">Rechazado</SelectItem>
+                        {[
+                          { value: 'DRAFT', label: 'Borrador' },
+                          { value: 'EN_REVISION', label: 'En revisión' },
+                          { value: 'EVALUADO', label: 'Evaluado' },
+                          { value: 'APROBADO', label: 'Aprobado' },
+                          { value: 'LIQUIDADO', label: 'Liquidado' },
+                          { value: 'DESISTIMIENTO', label: 'Desistimiento' },
+                          { value: 'RECHAZADO', label: 'Rechazado' },
+                        ]
+                          .filter(
+                            o =>
+                              isItMaster ||
+                              transicionEstadoPrestamoPermitida(
+                                prestamo.estado,
+                                o.value
+                              )
+                          )
+                          .map(o => (
+                            <SelectItem key={o.value} value={o.value}>
+                              {o.label}
+                            </SelectItem>
+                          ))}
                       </SelectContent>
                     </Select>
                     <p className="mt-2 text-xs text-indigo-800/80">
@@ -1500,9 +1520,11 @@ export function CrearPrestamoForm({
                       step="0.01"
                       min="0"
                       value={
-                        formData.total_financiamiento === 0
-                          ? ''
-                          : formData.total_financiamiento
+                        montoBloqueadoItMaster
+                          ? Number(prestamo?.total_financiamiento || 0)
+                          : formData.total_financiamiento === 0
+                            ? ''
+                            : formData.total_financiamiento
                       }
                       readOnly
                       className="bg-gray-100"
@@ -1562,7 +1584,11 @@ export function CrearPrestamoForm({
 
                         setNumeroCuotas(validValue)
                       }}
-                      disabled={isReadOnly || plazoCuotasBloqueadoLiquidado}
+                      disabled={
+                        isReadOnly ||
+                        plazoCuotasBloqueadoLiquidado ||
+                        montoBloqueadoItMaster
+                      }
                       title={
                         plazoCuotasBloqueadoLiquidado
                           ? 'No se puede modificar en préstamos liquidados'
@@ -1599,7 +1625,11 @@ export function CrearPrestamoForm({
                         const v = parseFloat(raw)
                         if (!Number.isNaN(v) && v >= 0) setCuotaPeriodo(v)
                       }}
-                      disabled={isReadOnly || plazoCuotasBloqueadoLiquidado}
+                      disabled={
+                        isReadOnly ||
+                        plazoCuotasBloqueadoLiquidado ||
+                        montoBloqueadoItMaster
+                      }
                       placeholder="Ingrese la cuota por periodo"
                     />
                   </div>

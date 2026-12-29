@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { SoloItMaster } from '../auth/SoloItMaster'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   CreditCard,
@@ -1376,6 +1377,7 @@ export function PagosList() {
             Revisar Pagos
           </Button>
           {activeTab === 'revision' && (
+            <SoloItMaster>
             <Button
               variant="outline"
               size="lg"
@@ -1391,6 +1393,7 @@ export function PagosList() {
               )}
               Descargar Excel
             </Button>
+            </SoloItMaster>
           )}
           <Button
             variant="outline"
@@ -1742,6 +1745,7 @@ export function PagosList() {
                   cumplen reglas de carga masiva). Descargue el Excel para
                   revisar y corregir.
                 </span>
+                <SoloItMaster>
                 <Button
                   variant="outline"
                   size="sm"
@@ -1756,6 +1760,7 @@ export function PagosList() {
                   )}
                   Descargar Excel (errores de esta importación)
                 </Button>
+                </SoloItMaster>
                 <Button
                   variant="ghost"
                   size="sm"

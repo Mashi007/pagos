@@ -66,6 +66,7 @@ from app.core.database import get_db
 
 from app.core.config import settings
 
+from app.core.deps import require_it_master
 from app.core.deps import (
     ComprobanteImagenReader,
     get_comprobante_imagen_reader,
@@ -585,7 +586,7 @@ def get_datos_revisar_importados(
 
 
 
-@router.get("/importar-desde-cobros/descargar-excel-errores")
+@router.get("/importar-desde-cobros/descargar-excel-errores", dependencies=[Depends(require_it_master)])
 
 def descargar_excel_errores_importados(
 

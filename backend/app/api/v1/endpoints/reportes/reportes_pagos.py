@@ -289,7 +289,8 @@ def _generar_excel_pagos(data: dict) -> bytes:
 
 def _generar_pdf_pagos(data: dict) -> bytes:
     from reportlab.lib.pagesizes import letter
-    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Spacer
+    from app.utils.pdf_markup import Paragraph
     from reportlab.lib.styles import getSampleStyleSheet
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=letter)

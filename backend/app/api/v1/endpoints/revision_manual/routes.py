@@ -17,7 +17,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_it_master
+from app.services.prestamos.permisos_it_master import assert_cambios_prestamo_permitidos
 from app.core.rol_normalization import canonical_rol
 from app.constants.prestamo_estados import prestamo_estado_exige_fecha_aprobacion
 from app.services.prestamos.fechas_prestamo_coherencia import (
@@ -969,6 +970,12 @@ def editar_prestamo_revision(
 
     fecha_base_amort_antes = _fecha_para_amortizacion(prestamo)
 
+    assert_cambios_prestamo_permitidos(
+        current_user,
+        prestamo,
+        estado=update_data.estado,
+        total_financiamiento=update_data.total_financiamiento,
+    )
     cambios_dict = _mutar_prestamo_desde_update_data_revision(db, prestamo, prestamo_id, update_data)
 
     if not cambios_dict:
@@ -1095,6 +1102,12 @@ def guardar_prestamo_y_reconstruir_cuotas(
         _reconstruir_tabla_cuotas_desde_prestamo_en_sesion,
     )
 
+    assert_cambios_prestamo_permitidos(
+        current_user,
+        prestamo,
+        estado=update_data.estado,
+        total_financiamiento=update_data.total_financiamiento,
+    )
     cambios_dict = _mutar_prestamo_desde_update_data_revision(db, prestamo, prestamo_id, update_data)
 
     if not cambios_dict:
@@ -1873,6 +1886,14 @@ def guardar_y_cerrar_revision_bg(
             },
         )
 
+    datos_prestamo = body.prestamo or {}
+    assert_cambios_prestamo_permitidos(
+        current_user,
+        prestamo,
+        estado=str(datos_prestamo["estado"]) if datos_prestamo.get("estado") else None,
+        total_financiamiento=datos_prestamo.get("total_financiamiento"),
+    )
+
     token = new_token()
     usuario_id = getattr(current_user, "id", None)
     if isinstance(current_user, dict):
@@ -2370,12 +2391,30 @@ class BorradorGuardarPayload(BaseModel):
     pagos_datos: Optional[list] = None
 
 
+_CAMPOS_BORRADOR_PRESTAMO = frozenset(
+    {
+        "total_financiamiento",
+        "numero_cuotas",
+        "producto",
+        "observaciones",
+        "nombres",
+        "modalidad_pago",
+        "cuota_periodo",
+        "estado",
+        "concesionario",
+        "analista",
+        "modelo_vehiculo",
+        "valor_activo",
+    }
+)
+
+
 @router.post("/prestamos/{prestamo_id}/guardar-borrador")
 def guardar_borrador_revision(
     prestamo_id: int,
     payload: BorradorGuardarPayload = Body(...),
     db: Session = Depends(get_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_it_master),
 ):
     """Guarda cambios en tabla temporal (borrador) sin afectar BD real."""
     actor = _actor_revision_manual(current_user)
@@ -2411,6 +2450,7 @@ def guardar_borrador_revision(
     if payload.pagos_datos:
         borrador.pagos_datos_json = json.dumps(payload.pagos_datos)
 
+    borrador.estado = "borrador"
     borrador.actualizado_en = datetime.now()
 
     try:
@@ -2441,7 +2481,7 @@ def guardar_borrador_revision(
 def obtener_borrador_revision(
     prestamo_id: int,
     db: Session = Depends(get_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_it_master),
 ):
     """Lee borrador temporal para preview antes de confirmar."""
     actor = _actor_revision_manual(current_user)
@@ -2481,7 +2521,7 @@ def obtener_borrador_revision(
 def validar_borrador_revision(
     prestamo_id: int,
     db: Session = Depends(get_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_it_master),
 ):
     """Ejecuta validadores sobre el borrador, retorna errores/advertencias."""
     actor = _actor_revision_manual(current_user)
@@ -2583,7 +2623,7 @@ def validar_borrador_revision(
 def confirmar_borrador_revision(
     prestamo_id: int,
     db: Session = Depends(get_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_it_master),
 ):
     """Mueve borrador validado a BD real (cascada, cuotas, pagos) en transacción atómica."""
     actor = _actor_revision_manual(current_user)
@@ -2615,7 +2655,7 @@ def confirmar_borrador_revision(
         if borrador.prestamo_datos_json:
             datos_prestamo = json.loads(borrador.prestamo_datos_json)
             for campo, valor in datos_prestamo.items():
-                if hasattr(prestamo, campo):
+                if campo in _CAMPOS_BORRADOR_PRESTAMO:
                     old_value = getattr(prestamo, campo)
                     cambios_dict[campo] = (old_value, valor)
                     setattr(prestamo, campo, valor)
@@ -2700,7 +2740,7 @@ def confirmar_borrador_revision(
 def descartar_borrador_revision(
     prestamo_id: int,
     db: Session = Depends(get_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_it_master),
 ):
     """Elimina borrador temporal sin guardar (descarta cambios)."""
     actor = _actor_revision_manual(current_user)

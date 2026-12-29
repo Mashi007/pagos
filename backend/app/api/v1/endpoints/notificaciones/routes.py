@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Body, Query, File, Upload
 from fastapi.responses import Response, JSONResponse, RedirectResponse
 from starlette.requests import Request
 
-from app.core.deps import require_admin
+from app.core.deps import require_admin, require_it_master
 from app.schemas.auth import UserResponse
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -2105,7 +2105,7 @@ def _generar_excel_rebotados(items: List[dict], tipo: str) -> bytes:
     return buf.getvalue()
 
 
-@router.get("/rebotados-por-tab/excel")
+@router.get("/rebotados-por-tab/excel", dependencies=[Depends(require_it_master)])
 def get_rebotados_por_tab_excel(
     tipo: str = Query(..., description="Tipo de pestaÃƒÂ±a: dias_5, dias_3, dias_1, hoy, dias_1_retraso"),
     db: Session = Depends(get_db),

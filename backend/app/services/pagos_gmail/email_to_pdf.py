@@ -21,6 +21,8 @@ from io import BytesIO
 from typing import Optional, Tuple
 from xml.sax.saxutils import escape as xml_escape
 
+from app.utils.html_pdf_sanitizer import PDF_CSP, create_pdf_xhtml2pdf, sanitize_html_for_pdf
+
 logger = logging.getLogger(__name__)
 
 _RE_NON_BMP = re.compile(r"[\U00010000-\U0010FFFF]")
@@ -412,7 +414,6 @@ def _sanitize_visual_text(s: str) -> str:
 def _extract_head_body(html: str) -> Tuple[str, str]:
     """Devuelve (head_inner, body_inner) preservando styles del correo."""
     html = html or ""
-    html = _RE_SCRIPT.sub("", html)
     m_head = re.search(r"<head[^>]*>(.*?)</head>", html, re.IGNORECASE | re.DOTALL)
     m_body = re.search(r"<body[^>]*>(.*?)</body>", html, re.IGNORECASE | re.DOTALL)
     head = m_head.group(1) if m_head else ""
@@ -420,7 +421,7 @@ def _extract_head_body(html: str) -> Tuple[str, str]:
         body = m_body.group(1)
     else:
         body = html
-    return head, body
+    return sanitize_html_for_pdf(head), sanitize_html_for_pdf(body)
 
 
 def _wrap_email_html_print(
@@ -445,6 +446,7 @@ def _wrap_email_html_print(
 <html>
 <head>
 <meta charset="utf-8"/>
+<meta http-equiv="Content-Security-Policy" content="{PDF_CSP}"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 {head_inner}
 <style type="text/css">
@@ -588,17 +590,24 @@ def _pdf_from_html_chromium(full_doc: str) -> Optional[bytes]:
         "--disable-dev-shm-usage",
         "--disable-gpu",
         "--font-render-hinting=none",
+        "--disable-extensions",
+        "--disable-background-networking",
+        "--host-resolver-rules=MAP * ~NOTFOUND",
     ]
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True, args=launch_args)
             try:
-                page = browser.new_page()
+                # El HTML del correo no es confiable: sin JavaScript y sin red.
+                context = browser.new_context(
+                    java_script_enabled=False,
+                    offline=True,
+                    service_workers="block",
+                    accept_downloads=False,
+                )
+                context.route("**/*", lambda route: route.abort())
+                page = context.new_page()
                 page.set_content(full_doc, wait_until="load", timeout=60000)
-                try:
-                    page.wait_for_load_state("networkidle", timeout=15000)
-                except Exception:
-                    page.wait_for_timeout(800)
                 pdf = page.pdf(
                     format="A4",
                     print_background=True,
@@ -704,7 +713,7 @@ def _simplify_html_for_pisa(full_doc: str) -> str:
 
 def _pdf_from_html_xhtml2pdf(full_doc: str) -> Optional[bytes]:
     try:
-        from xhtml2pdf import pisa
+        import xhtml2pdf  # noqa: F401
     except ImportError as e:
         logger.warning("[EMAIL_PDF] xhtml2pdf no disponible: %s", e)
         return None
@@ -714,7 +723,7 @@ def _pdf_from_html_xhtml2pdf(full_doc: str) -> Optional[bytes]:
     ):
         try:
             buf = BytesIO()
-            result = pisa.CreatePDF(doc, dest=buf, encoding="utf-8")
+            result = create_pdf_xhtml2pdf(doc, buf)
             pdf = buf.getvalue()
             if pdf[:4] == b"%PDF" and len(pdf) > 80:
                 if getattr(result, "err", 0):
@@ -746,14 +755,15 @@ def _pdf_from_plain(
         from reportlab.lib.pagesizes import A4
         from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
         from reportlab.lib.units import cm
-        from reportlab.platypus import Paragraph, Preformatted, SimpleDocTemplate, Spacer
+        from reportlab.platypus import Preformatted, SimpleDocTemplate, Spacer
+        from app.utils.pdf_markup import Paragraph
     except ImportError as e:
         logger.warning("[EMAIL_PDF] reportlab no disponible: %s", e)
         return None
 
     def _esc(s: str) -> str:
         s = _sanitize_visual_text(s or "")
-        return xml_escape(s)[:20000]
+        return xml_escape(s[:20000])
 
     try:
         buf = BytesIO()

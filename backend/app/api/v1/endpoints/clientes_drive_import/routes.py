@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_admin
+from app.core.deps import get_current_user, require_admin, require_it_master
 from app.schemas.auth import UserResponse
 from app.schemas.cliente import ClienteDriveImportarFilaBody
 from app.services.cliente_alta_desde_drive_service import (
@@ -88,7 +88,7 @@ class ExportarCandidatosDriveExcelBody(BaseModel):
     )
 
 
-@router.post("/exportar-excel", summary="Excel candidatos Drive y borrado de filas en snapshot drive (admin)")
+@router.post("/exportar-excel", summary="Excel candidatos Drive y borrado de filas en snapshot drive (admin)", dependencies=[Depends(require_it_master)])
 def post_drive_clientes_exportar_excel(
     body: ExportarCandidatosDriveExcelBody,
     db: Session = Depends(get_db),

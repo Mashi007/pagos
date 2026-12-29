@@ -28,3 +28,4 @@ class UserUpdate(BaseModel):
     rol: Optional[RolType] = None
     is_active: Optional[bool] = None
     password: Optional[str] = Field(None, min_length=8, max_length=100)
+    current_password: Optional[str] = Field(None, max_length=200)

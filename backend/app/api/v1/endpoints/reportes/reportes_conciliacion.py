@@ -515,7 +515,8 @@ def _generar_pdf_conciliacion(
 ) -> bytes:
     """Genera PDF reporte Conciliación con resumen y gráficos."""
     from reportlab.lib.pagesizes import letter, landscape
-    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, PageBreak
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Spacer, PageBreak
+    from app.utils.pdf_markup import Paragraph
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import inch
     from reportlab.lib import colors

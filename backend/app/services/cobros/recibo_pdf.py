@@ -13,6 +13,7 @@ from typing import Any, List, Optional
 logger = logging.getLogger(__name__)
 
 from app.services.tasa_cambio_service import fecha_hoy_caracas
+from app.utils.pdf_markup import pdf_text
 
 
 def pie_pagina_recibo_centrada(canvas, doc) -> None:
@@ -261,7 +262,8 @@ def _append_comprobante_adjunto_recibo(
     from io import BytesIO
 
     from reportlab.lib.units import inch
-    from reportlab.platypus import Image as RLImage, Paragraph, Spacer, Table, TableStyle
+    from reportlab.platypus import Image as RLImage, Spacer, Table, TableStyle
+    from app.utils.pdf_markup import Paragraph
 
     ct = (comprobante_tipo or "").lower()
     nom_l = (comprobante_nombre or "").strip().lower()
@@ -427,7 +429,8 @@ def generar_recibo_pago_reportado(
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import inch
-    from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Image, SimpleDocTemplate, Spacer, Table, TableStyle
+    from app.utils.pdf_markup import Paragraph
 
     del fecha_recepcion  # No se usa en plantilla; ver fecha_reporte_aprobacion_display.
 
@@ -467,6 +470,18 @@ def generar_recibo_pago_reportado(
     monto_ve, moneda_sym = _monto_tabla_y_cuerpo(monto, moneda)
     monto_display = f"{monto_ve} {moneda_sym}" if monto_ve != "-" else "-"
     moneda_symbol = moneda_sym
+
+    # Los datos del pago se muestran como texto literal en el PDF.
+    fecha_reporte_str = pdf_text(fecha_reporte_str)
+    nombre_completo = pdf_text(nombre_completo)
+    cedula = pdf_text(cedula)
+    banco_valido = pdf_text(banco_valido)
+    numero_op = pdf_text(numero_op)
+    cuotas_txt = pdf_text(cuotas_txt)
+    cuota_num_display = pdf_text(cuota_num_display)
+    monto_display = pdf_text(monto_display)
+    if estado_cuota_lbl:
+        estado_cuota_lbl = pdf_text(estado_cuota_lbl)
 
     buf = io.BytesIO()
     _content_w = letter[0] - 1.3 * inch
@@ -601,7 +616,7 @@ def generar_recibo_pago_reportado(
     )
 
     story = []
-    ref_display = _referencia_display(referencia_interna)
+    ref_display = pdf_text(_referencia_display(referencia_interna))
 
     # Cabecera centrada (membrete)
     if _LOGO_PATH.exists():
@@ -714,7 +729,7 @@ def generar_recibo_pago_reportado(
 
     # Tabla de saldos si hay cuota
     if numero_cuota:
-        fecha_pago_col = (fecha_pago_display or "").strip() or "-"
+        fecha_pago_col = pdf_text((fecha_pago_display or "").strip() or "-")
         _estado_cell = estado_cuota_lbl or "-"
         saldos_table = Table(
             [
@@ -728,13 +743,13 @@ def generar_recibo_pago_reportado(
                 ],
                 [
                     Paragraph(f"<b>{cuota_num_display}</b>", saldo_cell_center_style),
-                    Paragraph(_celda_monto_con_simbolo(saldo_init_display, moneda_symbol), saldo_cell_style),
+                    Paragraph(pdf_text(_celda_monto_con_simbolo(saldo_init_display, moneda_symbol)), saldo_cell_style),
                     Paragraph(
                         f"<b>{monto_display}</b>" if monto_display != "-" else "-",
                         saldo_cell_style,
                     ),
                     Paragraph(fecha_pago_col, saldo_cell_center_style),
-                    Paragraph(_celda_monto_con_simbolo(saldo_fin_display, moneda_symbol), saldo_cell_style),
+                    Paragraph(pdf_text(_celda_monto_con_simbolo(saldo_fin_display, moneda_symbol)), saldo_cell_style),
                     Paragraph(_estado_cell, saldo_cell_center_style),
                 ],
             ],
@@ -779,7 +794,7 @@ def generar_recibo_pago_reportado(
         )
     if aplicado_a_cuotas and (aplicado_a_cuotas or "").strip():
         cuerpo += (
-            f" Este comprobante corresponde al abono registrado a <b>{(aplicado_a_cuotas or '').strip()}</b> "
+            f" Este comprobante corresponde al abono registrado a <b>{cuotas_txt}</b> "
             "del credito, segun la tabla de amortizacion."
         )
     else:

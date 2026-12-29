@@ -1215,7 +1215,8 @@ def _generar_pdf_morosidad(data: dict) -> bytes:
 
     from reportlab.lib.pagesizes import letter
 
-    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Spacer
+    from app.utils.pdf_markup import Paragraph
 
     from reportlab.lib.styles import getSampleStyleSheet
 

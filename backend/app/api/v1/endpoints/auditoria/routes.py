@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.deps import require_it_master
 from app.core.deps import (
     get_current_user,
     require_admin,
@@ -1121,7 +1122,7 @@ def listar_controles_con_excepciones_historicas(
     return listar_codigos_control_con_excepcion_historica(db)
 
 
-@router.get("/prestamos/cartera/revisiones/export-excel")
+@router.get("/prestamos/cartera/revisiones/export-excel", dependencies=[Depends(require_it_master)])
 def exportar_revisiones_cartera_excel(
     codigo_control: str = Query(..., min_length=1, max_length=80),
     db: Session = Depends(get_db),

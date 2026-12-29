@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.env_admin_auth import is_configured_env_admin_email
-from app.core.it_master_access import is_it_master_email
+from app.core.it_master_access import assert_it_master, is_it_master_email
 from app.core.rol_normalization import canonical_rol
 from app.core.security import decode_token
 from app.core.session_revocation import ENV_ADMIN_OWNER, SessionState, load_state, owner_for_user
@@ -198,6 +198,14 @@ def require_it_master_admin(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Solo itmaster@rapicreditca.com puede editar Pagos confirmados manualmente.",
         )
+    return current
+
+
+def require_it_master(
+    current: UserResponse = Depends(require_admin),
+) -> UserResponse:
+    """Solo itmaster@ para acciones reservadas al administrador IT."""
+    assert_it_master(current)
     return current
 
 
