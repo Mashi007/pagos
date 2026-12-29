@@ -30,7 +30,7 @@ from app.services.pagos_gmail.parse_campos_comprobante import (
     monto_requiere_revision_manual,
 )
 from app.services.pagos_gmail.plantilla_abcd_proceso_negocio import (
-    etiqueta_umbral_gmail,
+    PAGOS_GMAIL_CONDICION_UMBRAL,
     monto_gmail_sync_requiere_revision_manual_usd,
 )
 
@@ -74,8 +74,8 @@ def sin_duplicados(monkeypatch):
 
 
 @pytest.mark.parametrize("moneda", ["USD", "USDT", "BS"])
-def test_umbral_binance_superior_a_400(moneda):
-    kw = dict(moneda=moneda, institucion="Binance")
+def test_umbral_superior_a_400(moneda):
+    kw = dict(moneda=moneda)
     assert not monto_requiere_revision_manual(Decimal("399.99"), **kw)
     assert not monto_requiere_revision_manual(Decimal("400.00"), **kw)
     assert not monto_requiere_revision_manual(400, **kw)
@@ -83,9 +83,28 @@ def test_umbral_binance_superior_a_400(moneda):
     assert monto_requiere_revision_manual(450.0, **kw)
 
 
-def test_otros_bancos_conservan_umbral_600():
-    assert not monto_requiere_revision_manual(450, moneda="USD", institucion="BNC")
-    assert monto_requiere_revision_manual(600, moneda="USD", institucion="BNC")
+@pytest.mark.parametrize("banco", ["BNC", "Mercantil", "BDV", "Zelle"])
+@pytest.mark.parametrize("moneda", ["USD", "BS"])
+def test_otros_bancos_usan_umbral_400(banco, moneda):
+    ok = _pr(
+        institucion_financiera=banco,
+        moneda=moneda,
+        monto=Decimal("400.00"),
+        gemini_coincide_exacto="true",
+    )
+    assert validadores.motivos_falla_validadores_cola_manual(ok) == []
+    assert _puede_intentar_carga_automatica(ok)
+    alto = _pr(
+        institucion_financiera=banco,
+        moneda=moneda,
+        monto=Decimal("400.01"),
+        gemini_coincide_exacto="true",
+    )
+    assert validadores.motivos_falla_validadores_cola_manual(alto) == [
+        "monto > 400: revisión manual"
+    ]
+    assert not _puede_intentar_carga_automatica(alto)
+    assert _listar(alto).observacion == "monto > 400: revisión manual"
 
 
 def test_binance_se_aprueba_aunque_gemini_no_coincida(sin_duplicados):
@@ -169,7 +188,7 @@ def test_autoimport_y_saneamiento_respetan_umbral_binance():
 
 def test_escaneo_binance():
     msg = fusionar_validacion_reglas_monto_alto_escaneo(
-        None, 401, moneda="USD", institucion="BINANCE"
+        None, 401, moneda="USD"
     )
     assert msg and "superior a 400" in msg
     assert (
@@ -221,9 +240,8 @@ def test_listado_binance_muestra_motivos_nuevos():
     assert _listar(_pr()).observacion is None
 
 
-def test_umbral_gmail_binance():
-    assert not monto_gmail_sync_requiere_revision_manual_usd("400.00", fmt="C")
-    assert monto_gmail_sync_requiere_revision_manual_usd("400.01", fmt="C")
-    assert monto_gmail_sync_requiere_revision_manual_usd("450", banco="BINANCE")
-    assert not monto_gmail_sync_requiere_revision_manual_usd("450", fmt="A", banco="Mercantil")
-    assert etiqueta_umbral_gmail(fmt="C") == "> 400"
+def test_umbral_gmail():
+    assert not monto_gmail_sync_requiere_revision_manual_usd("400.00")
+    assert monto_gmail_sync_requiere_revision_manual_usd("400.01")
+    assert monto_gmail_sync_requiere_revision_manual_usd("450")
+    assert PAGOS_GMAIL_CONDICION_UMBRAL == "> 400"

@@ -161,7 +161,7 @@ from app.services.pagos_gmail.pago_nr_auto_service import (
     crear_pago_conciliado_y_aplicar_cuotas_gmail_plantilla_nr,
 )
 from app.services.pagos_gmail.plantilla_abcd_proceso_negocio import (
-    etiqueta_umbral_gmail,
+    PAGOS_GMAIL_CONDICION_UMBRAL,
     es_plantilla_banco_abcd,
     item_sync_abcd_candidato_revision_duplicado,
     item_sync_candidato_revision_serial_ambiguo,
@@ -2294,9 +2294,7 @@ def run_pipeline(
                                                         resumen_log_linea_plantilla_abcd(
                                                             duplicado_documento=dup_doc,
                                                             revision_manual_monto=monto_gmail_sync_requiere_revision_manual_usd(
-                                                                p.get("m"),
-                                                                fmt=fmt_row,
-                                                                banco=p.get("banco_excel"),
+                                                                p.get("m")
                                                             ),
                                                         ),
                                                         dup_doc,
@@ -2340,9 +2338,7 @@ def run_pipeline(
                                                             detalle=PAGOS_GMAIL_OBS_SERIAL_AMBIGUO,
                                                         )
                                                     elif monto_gmail_sync_requiere_revision_manual_usd(
-                                                        p.get("m"),
-                                                        fmt=fmt_row,
-                                                        banco=p.get("banco_excel"),
+                                                        p.get("m")
                                                     ):
                                                         registrar_traza_gmail_abcd_cuotas_evento(
                                                             db,
@@ -2357,13 +2353,7 @@ def run_pipeline(
                                                             duplicado_documento=False,
                                                             etapa_final="OMITIDO_NEGOCIO",
                                                             motivo="monto_umbral_revision_manual",
-                                                            detalle=(
-                                                                "Monto "
-                                                                + etiqueta_umbral_gmail(
-                                                                    fmt=fmt_row,
-                                                                    banco=p.get("banco_excel"),
-                                                                )
-                                                            ),
+                                                            detalle=f"Monto {PAGOS_GMAIL_CONDICION_UMBRAL}",
                                                         )
                                                     else:
                                                         if defer_autoconciliacion:
@@ -2587,8 +2577,7 @@ def run_pipeline(
                                                                 detalle=PAGOS_GMAIL_OBS_SERIAL_AMBIGUO,
                                                             )
                                                         elif monto_gmail_sync_requiere_revision_manual_usd(
-                                                            m_op,
-                                                            banco=p.get("banco_excel"),
+                                                            m_op
                                                         ):
                                                             registrar_traza_gmail_abcd_cuotas_evento(
                                                                 db,
@@ -2603,12 +2592,7 @@ def run_pipeline(
                                                                 duplicado_documento=False,
                                                                 etapa_final="OMITIDO_NEGOCIO",
                                                                 motivo="monto_umbral_revision_manual",
-                                                                detalle=(
-                                                                    "Monto "
-                                                                    + etiqueta_umbral_gmail(
-                                                                        banco=p.get("banco_excel")
-                                                                    )
-                                                                ),
+                                                                detalle=f"Monto {PAGOS_GMAIL_CONDICION_UMBRAL}",
                                                             )
                                                         else:
                                                             if defer_autoconciliacion:

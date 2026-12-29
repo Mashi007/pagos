@@ -1114,7 +1114,7 @@ async def enviar_reporte_publico(
 
             recibo_enviado_val = None
             # aprobado -> cartera+cascada; en_revision -> cola manual (solo cierra si
-            # el comprobante ya existe en pagos). Monto >= umbral fuerza en_revision.
+            # el comprobante ya existe en pagos). Monto > umbral fuerza en_revision.
             cpr.intentar_importar_reportado_automatico(
                 db_post, pr, referencia, "COBROS_PUBLIC"
             )

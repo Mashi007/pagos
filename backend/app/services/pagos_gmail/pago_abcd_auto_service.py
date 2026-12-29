@@ -145,17 +145,14 @@ def crear_pago_conciliado_y_aplicar_cuotas_gmail_plantilla_abcd(
         return _fail("monto_invalido", (monto_str or "")[:80])
 
     from app.services.pagos_gmail.plantilla_abcd_proceso_negocio import (
-        etiqueta_umbral_gmail,
+        PAGOS_GMAIL_CONDICION_UMBRAL,
         monto_gmail_sync_requiere_revision_manual_usd,
     )
 
-    if monto_gmail_sync_requiere_revision_manual_usd(
-        monto_str, fmt=fmt_u, banco=institucion_bancaria
-    ):
-        umbral = etiqueta_umbral_gmail(fmt=fmt_u, banco=institucion_bancaria)
+    if monto_gmail_sync_requiere_revision_manual_usd(monto_str):
         return _fail(
             "monto_umbral_revision_manual",
-            f"Monto {umbral}: requiere revision manual.",
+            f"Monto {PAGOS_GMAIL_CONDICION_UMBRAL}: requiere revision manual.",
         )
 
     ref_raw = (numero_referencia or "").strip()

@@ -914,7 +914,7 @@ export default function EscanerInfopagosPage() {
     form.append('moneda', moneda)
     form.append('fuente_tasa_cambio', fuenteTasa)
     // OCR incompleto o monto alto → cola manual en Cobros, salvo revisión manual (mismo ambiente).
-    const montoAlto = montoRequiereRevisionManual(vM.valor, institucion)
+    const montoAlto = montoRequiereRevisionManual(vM.valor)
     if (
       !escanerDesdeRevisionPagos &&
       aplicarSupresionRevisionSerialCompuesto(
@@ -926,7 +926,7 @@ export default function EscanerInfopagosPage() {
       form.append('confirmacion_humana', 'true')
     }
     if (montoAlto) {
-      toast(mensajeMontoRevisionManual(Number(vM.valor), institucion))
+      toast(mensajeMontoRevisionManual(Number(vM.valor)))
     }
     if (borradorId) {
       form.append('borrador_id', borradorId)

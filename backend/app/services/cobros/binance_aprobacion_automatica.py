@@ -33,8 +33,8 @@ from app.services.pago_numero_documento import (
     documento_colisiona_evasion_registrado,
 )
 from app.services.pagos_gmail.parse_campos_comprobante import (
+    NOTA_UMBRAL_REVISION_MANUAL,
     monto_requiere_revision_manual,
-    nota_umbral_revision_manual,
 )
 
 OBS_BINANCE_SIN_SERIAL = "BINANCE sin Id. de orden: revisión manual"
@@ -55,13 +55,11 @@ def binance_tiene_serial_utilizable(pr: Any) -> bool:
 def motivos_revision_manual_binance_contenido(pr: Any) -> List[str]:
     """Motivos visibles en el propio reporte (serial ausente o monto alto)."""
     motivos: List[str] = []
-    inst = getattr(pr, "institucion_financiera", None)
     if monto_requiere_revision_manual(
         getattr(pr, "monto", None),
         moneda=getattr(pr, "moneda", None),
-        institucion=inst,
     ):
-        motivos.append(nota_umbral_revision_manual(inst))
+        motivos.append(NOTA_UMBRAL_REVISION_MANUAL)
     if not binance_tiene_serial_utilizable(pr):
         motivos.append(OBS_BINANCE_SIN_SERIAL)
     return motivos

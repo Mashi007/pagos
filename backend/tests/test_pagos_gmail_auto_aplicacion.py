@@ -285,3 +285,18 @@ def test_abcd_binance_monto_superior_a_400_revision(patched_abcd):
     assert out["ok"] is False
     assert out["motivo"] == "monto_umbral_revision_manual"
     assert "> 400" in out["detalle"]
+
+
+def test_abcd_otro_banco_monto_superior_a_400_revision(patched_abcd):
+    out = crear_pago_conciliado_y_aplicar_cuotas_gmail_plantilla_abcd(
+        _DummyDB(),
+        cedula_columna="V12345678",
+        fecha_pago_str="01/01/2026",
+        monto_str="400.01",
+        numero_referencia="REF-ABCD-3",
+        institucion_bancaria="Mercantil",
+        link_comprobante="https://example.com/c.png",
+        fmt="A",
+    )
+    assert out["ok"] is False
+    assert out["motivo"] == "monto_umbral_revision_manual"

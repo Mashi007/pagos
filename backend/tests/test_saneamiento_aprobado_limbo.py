@@ -35,7 +35,7 @@ def test_puede_intentar_carga_rechaza_marcador_ocr():
 
 
 def test_puede_intentar_carga_rechaza_umbral():
-    pr = _pr(monto=600.0)
+    pr = _pr(monto=400.01)
     assert _puede_intentar_carga_automatica(pr) is False
 
 

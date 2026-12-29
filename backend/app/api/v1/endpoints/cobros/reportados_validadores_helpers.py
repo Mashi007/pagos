@@ -485,7 +485,7 @@ def motivos_falla_validadores_cola_manual(it: PagoReportadoListItem) -> List[str
         motivos_revision_manual_binance_contenido,
     )
     from app.services.pagos_gmail.parse_campos_comprobante import (
-        MONTO_UMBRAL_REVISION_MANUAL,
+        NOTA_UMBRAL_REVISION_MANUAL,
         reportado_exento_autoconciliacion,
     )
 
@@ -505,9 +505,7 @@ def motivos_falla_validadores_cola_manual(it: PagoReportadoListItem) -> List[str
         getattr(it, "monto", None),
         moneda=getattr(it, "moneda", None),
     ):
-        motivos.append(
-            f"monto ≥ {MONTO_UMBRAL_REVISION_MANUAL:g}: revisión manual"
-        )
+        motivos.append(NOTA_UMBRAL_REVISION_MANUAL)
     if getattr(it, "duplicado_en_pagos", False):
         motivos.append("DUPLICADO en cartera")
     obs = _obs_efectiva_para_validadores(
@@ -551,11 +549,11 @@ def _item_falla_validadores_cola_manual(it: PagoReportadoListItem) -> bool:
     Cumple 100% (False aquí) solo si:
     - Gemini ``coincide_exacto`` es ``true``/``1``, y
     - cero observaciones de reglas (NO CLIENTES, No pag Bs., DUPLICADO*, …), y
-    - monto < 600 en la moneda reportada, y
+    - monto <= 400 en la moneda reportada, y
     - no hay duplicado en cartera, y
     - estado distinto de ``en_revision`` (cola humana forzada).
 
-    Cualquier otra combinación (Gemini false/error/null/vacío, obs, ≥600, duplicado)
+    Cualquier otra combinación (Gemini false/error/null/vacío, obs, >400, duplicado)
     → cola manual. Sin excepciones ambiguas.
     """
     estado = (getattr(it, "estado", None) or "").strip()
@@ -575,7 +573,7 @@ def _es_binance_reportado(obj: Any) -> bool:
 
 def reportado_falla_validadores_cobros(db: Session, pr: PagoReportado) -> bool:
     """
-    True si el reportado NO cumple el 100% (Gemini true + cero obs de reglas + monto < 600).
+    True si el reportado NO cumple el 100% (Gemini true + cero obs de reglas + monto <= 400).
     Usado al registrar desde formulario público / Infopagos: solo autoaprueba si el gate pasa.
     """
     from app.services.cobros.binance_aprobacion_automatica import (

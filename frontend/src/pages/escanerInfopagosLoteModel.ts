@@ -305,7 +305,7 @@ export function filaTrasExtraccion(
   }
   const montoNum =
     s.monto != null && Number.isFinite(s.monto) ? Number(s.monto) : null
-  const montoAlto = montoRequiereRevisionManual(montoNum, institucion)
+  const montoAlto = montoRequiereRevisionManual(montoNum)
   const revManualRaw = Boolean(res.requiere_revision_manual) || montoAlto
   let reglas =
     res.validacion_reglas ||
@@ -313,7 +313,7 @@ export function filaTrasExtraccion(
       ? 'Comprobante incompleto: pase a revisión manual y complete los campos.'
       : null)
   if (montoAlto && montoNum != null) {
-    const msgMonto = mensajeMontoRevisionManual(montoNum, institucion)
+    const msgMonto = mensajeMontoRevisionManual(montoNum)
     reglas =
       reglas && !reglas.includes('superior a')
         ? `${reglas} ${msgMonto}`

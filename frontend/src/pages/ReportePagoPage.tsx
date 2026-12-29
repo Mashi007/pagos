@@ -1259,10 +1259,7 @@ export default function ReportePagoPage({
     form.append('moneda', monedaParaApi)
 
     if (archivo) form.append('comprobante', archivo)
-    const montoAlto = montoRequiereRevisionManual(
-      vMonto.valor,
-      institucionParaApi
-    )
+    const montoAlto = montoRequiereRevisionManual(vMonto.valor)
     if (!isInfopagos && forzarRevisionCobros) {
       form.append('confirmacion_humana', 'true')
       form.append(
@@ -2778,8 +2775,7 @@ export default function ReportePagoPage({
                     (!esInstitucionBinance(institucionFinal) ||
                       !numeroDocumento.trim())) ||
                   montoRequiereRevisionManual(
-                    parseMontoLatam(monto || ''),
-                    institucionFinal
+                    parseMontoLatam(monto || '')
                   ) ? (
                     <>
                       Una lista revisará su pago. No se enviará recibo hasta

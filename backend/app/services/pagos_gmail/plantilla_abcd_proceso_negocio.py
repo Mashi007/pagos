@@ -60,18 +60,18 @@ si hay 0 o varios, no se inserta `Pago` (revisión manual / `pagos_con_errores`)
 
 ---
 
-### 4) Monto alto (>= 1000)
+### 4) Monto alto (> 400)
 
 Si el valor numérico del comprobante (columna `monto` / `monto_operacion`, sin importar
-moneda en el texto: USD, Bs, USDT, etc.) es **igual o mayor a 1000**, el ítem **no** sigue
+moneda en el texto: USD, Bs, USDT, etc.) es **mayor a 400**, el ítem **no** sigue
 alta automática ni el botón **Guardar** del módulo Actualizaciones > Gmail: permanece para
 **revisión manual** (vía **Editar** → `pagos_con_errores` → modal de revisión).
 
 *Implementación:* `monto_gmail_sync_requiere_revision_manual_usd` en este módulo; usada en
 pipeline, `pago_abcd_auto_service`, `pago_nr_auto_service` y `guardar_sync_item`.
 
-**Binance (C):** se aprueba automáticamente salvo serial duplicado o monto > 400 en
-cualquier moneda. El control `usuario_operaciones` ya no bloquea el alta.
+**Binance (C):** se aprueba automáticamente salvo serial duplicado o monto > 400.
+El control `usuario_operaciones` ya no bloquea el alta.
 """
 
 from __future__ import annotations
@@ -89,7 +89,6 @@ from app.services.pago_numero_documento import (
 from app.services.pagos_gmail.helpers import format_monto_excel_pagos_gmail
 from app.services.pagos_gmail.parse_campos_comprobante import (
     MONTO_UMBRAL_REVISION_MANUAL,
-    MONTO_UMBRAL_REVISION_MANUAL_BINANCE,
     monto_requiere_revision_manual,
     seriales_banco_ambiguos_para_revision,
 )
@@ -99,8 +98,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Umbral numerico: pagos >= este valor van a revision manual (sin distinguir moneda).
+# Umbral numerico: pagos > este valor van a revision manual (sin distinguir moneda).
 PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD = Decimal(str(MONTO_UMBRAL_REVISION_MANUAL))
+PAGOS_GMAIL_CONDICION_UMBRAL = f"> {MONTO_UMBRAL_REVISION_MANUAL:g}"
 
 # Binance Pay (C): correo beneficiario operaciones@ debe verse arriba del ID de orden.
 PAGOS_GMAIL_OBS_USUARIO_OPERACIONES = "Usuario operaciones"
@@ -373,40 +373,18 @@ BANCOS_PLANTILLA_ABCD = frozenset(
 )
 
 
-def _institucion_umbral_gmail(fmt: Optional[str], banco: Optional[str]) -> Optional[str]:
-    if (fmt or "").strip().upper() == "C":
-        return "BINANCE"
-    return banco
-
-
-def monto_gmail_sync_requiere_revision_manual_usd(
-    monto_str: Optional[str],
-    *,
-    fmt: Optional[str] = None,
-    banco: Optional[str] = None,
-) -> bool:
+def monto_gmail_sync_requiere_revision_manual_usd(monto_str: Optional[str]) -> bool:
     """
-    True si el valor numerico parseado del comprobante es >= umbral
+    True si el valor numerico parseado del comprobante es > umbral
     (cualquier moneda en el texto: USD, Bs, USDT, etc.; sin convertir).
-    Binance (plantilla C): monto > 400.
     """
     raw = (monto_str or "").strip()
     if not raw or raw.upper() in ("NA", "NR"):
         return False
-    inst = _institucion_umbral_gmail(fmt, banco)
     txt = format_monto_excel_pagos_gmail(monto_str)
     if txt:
-        return monto_requiere_revision_manual(txt, institucion=inst)
-    return monto_requiere_revision_manual(monto_str, institucion=inst)
-
-
-def etiqueta_umbral_gmail(
-    *, fmt: Optional[str] = None, banco: Optional[str] = None
-) -> str:
-    """Condición de umbral legible, p. ej. ``>= 600.0`` o ``> 400`` (Binance)."""
-    if "BINANCE" in (_institucion_umbral_gmail(fmt, banco) or "").upper():
-        return f"> {MONTO_UMBRAL_REVISION_MANUAL_BINANCE:g}"
-    return f">= {PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD}"
+        return monto_requiere_revision_manual(txt)
+    return monto_requiere_revision_manual(monto_str)
 
 
 def es_plantilla_banco_abcd(fmt: str) -> bool:
@@ -476,7 +454,7 @@ def resumen_log_linea_plantilla_abcd(
         )
     if revision_manual_monto:
         partes.append(
-            f"monto >= {PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD} → revisión manual (pagos_con_errores)"
+            f"monto {PAGOS_GMAIL_CONDICION_UMBRAL} → revisión manual (pagos_con_errores)"
         )
     if len(partes) == 1:
         partes.append("sin bloqueo duplicado ni umbral de monto")

@@ -1446,7 +1446,7 @@ def _pago_reportado_list_items_from_rows(
         binance_tiene_serial_utilizable,
     )
     from app.services.pagos_gmail.parse_campos_comprobante import (
-        nota_umbral_revision_manual,
+        NOTA_UMBRAL_REVISION_MANUAL,
         reportado_exento_autoconciliacion,
     )
     for i, r in enumerate(rows):
@@ -1477,17 +1477,14 @@ def _pago_reportado_list_items_from_rows(
             ) and not any("DUPLICADO" in (p or "").upper() for p in partes_final):
                 partes_final.append(OBS_BINANCE_SERIAL_DUPLICADO)
         # Umbral de monto: no siempre queda en reglas; hacerlo visible en observación de cola.
-        inst_r = getattr(r, "institucion_financiera", None)
         if reportado_exento_autoconciliacion(
             getattr(r, "monto", None),
             moneda=getattr(r, "moneda", None),
-            institucion=inst_r,
         ):
-            nota_umbral = nota_umbral_revision_manual(inst_r)
             if not any(
                 "monto ≥" in (p or "") or "monto >" in (p or "") for p in partes_final
             ):
-                partes_final.append(nota_umbral)
+                partes_final.append(NOTA_UMBRAL_REVISION_MANUAL)
         observacion = " / ".join(partes_final) if partes_final else None
         # Demote auto-import / saneamiento: el motivo suele estar solo en gemini_comentario.
         if not observacion and (
