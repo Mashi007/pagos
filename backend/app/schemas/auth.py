@@ -62,8 +62,3 @@ class RefreshRequest(BaseModel):
 
 class LogoutRequest(BaseModel):
     refresh_token: Optional[str] = None
-
-
-class ForgotPasswordRequest(BaseModel):
-    """Solicitud pública de olvido de contraseña. Se notifica al administrador por correo."""
-    email: EmailStr

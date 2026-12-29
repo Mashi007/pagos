@@ -399,11 +399,6 @@ class Settings(BaseSettings):
     ADMIN_PASSWORD: Optional[str] = Field(None, description="Contraseña del usuario admin para login")
     # Secreto para ejecutar migración auditoria FK (POST /admin/run-migration-auditoria-fk con header X-Migration-Secret)
     MIGRATION_AUDITORIA_SECRET: Optional[str] = Field(None, description="Secreto para ejecutar migración auditoria FK (una sola vez)")
-    # Email al que se envía la notificación cuando un usuario solicita "Olvidé mi contraseña" (para envío de nueva).
-    FORGOT_PASSWORD_NOTIFY_EMAIL: str = Field(
-        default="notificaciones@rapicreditca.com",
-        description="Destino del correo de solicitud de restablecimiento de contraseña",
-    )
     # False = exige JWT cobros_public (OTP por correo) en validar-cedula y enviar-reporte publicos.
     COBROS_PUBLICO_OTP_DISABLED: bool = Field(
         default=False,
