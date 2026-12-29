@@ -9,6 +9,7 @@ import {
 } from '../utils/cedulaConsultaPublica'
 import { fechaPagoDesdeExtraccionOcrConfiable } from '../utils/escanerComprobanteInfopagos'
 import {
+  esInstitucionBinance,
   mensajeMontoRevisionManual,
   montoRequiereRevisionManual,
 } from '../utils/umbralRevisionManualMonto'
@@ -288,7 +289,9 @@ export function filaTrasExtraccion(
     }
   }
   const s = res.sugerencia
-  const fechaExtraida = fechaPagoDesdeExtraccionOcrConfiable(s.fecha_pago)
+  const fechaExtraida = fechaPagoDesdeExtraccionOcrConfiable(s.fecha_pago, {
+    permitirHoy: esInstitucionBinance(s.institucion_financiera),
+  })
   const tieneFechaDetectada = Boolean(fechaExtraida)
   const { institucion, otroInstitucion } = resolverInstitucionDesdeExtraccion(
     s.institucion_financiera || '',
@@ -302,7 +305,7 @@ export function filaTrasExtraccion(
   }
   const montoNum =
     s.monto != null && Number.isFinite(s.monto) ? Number(s.monto) : null
-  const montoAlto = montoRequiereRevisionManual(montoNum)
+  const montoAlto = montoRequiereRevisionManual(montoNum, institucion)
   const revManualRaw = Boolean(res.requiere_revision_manual) || montoAlto
   let reglas =
     res.validacion_reglas ||
@@ -310,9 +313,9 @@ export function filaTrasExtraccion(
       ? 'Comprobante incompleto: pase a revisión manual y complete los campos.'
       : null)
   if (montoAlto && montoNum != null) {
-    const msgMonto = mensajeMontoRevisionManual(montoNum)
+    const msgMonto = mensajeMontoRevisionManual(montoNum, institucion)
     reglas =
-      reglas && !reglas.includes('igual o superior')
+      reglas && !reglas.includes('superior a')
         ? `${reglas} ${msgMonto}`
         : reglas || msgMonto
   }

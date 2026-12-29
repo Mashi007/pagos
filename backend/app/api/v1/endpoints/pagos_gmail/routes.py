@@ -68,7 +68,7 @@ from app.services.pagos_gmail.plantilla_abcd_proceso_negocio import (
     PAGOS_GMAIL_MOTIVO_USUARIO_OPERACIONES,
     PAGOS_GMAIL_OBS_FECHA_IMAGEN,
     PAGOS_GMAIL_OBS_USUARIO_OPERACIONES,
-    PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD,
+    etiqueta_umbral_gmail,
     monto_gmail_sync_requiere_revision_manual_usd,
 )
 from app.utils.cedula_almacenamiento import resolver_cedula_almacenada_en_clientes
@@ -812,9 +812,9 @@ def _migrar_pendientes_gmail_a_con_errores_core(
                     observaciones = (
                         f"{observaciones}; {PAGOS_GMAIL_OBS_USUARIO_OPERACIONES}"
                     )[:255]
-                if monto_gmail_sync_requiere_revision_manual_usd(row.monto):
+                if monto_gmail_sync_requiere_revision_manual_usd(row.monto, banco=row.banco):
                     observaciones = (
-                        f"{observaciones}; monto >= {PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD} "
+                        f"{observaciones}; monto {etiqueta_umbral_gmail(banco=row.banco)} "
                         "(revision manual obligatoria)"
                     )[:255]
                 from app.services.pagos_gmail.parse_campos_comprobante import (
@@ -1601,7 +1601,9 @@ def listar_sync_items(
         duplicado, pago_id_exist, prestamo_id_exist = _sync_item_duplicado_en_pagos(
             db, r.numero_referencia, cedula_item
         )
-        revision_monto_alto = monto_gmail_sync_requiere_revision_manual_usd(r.monto)
+        revision_monto_alto = monto_gmail_sync_requiere_revision_manual_usd(
+            r.monto, banco=r.banco
+        )
         traza = traza_map.get(int(r.id))
         etapa_final = (traza.etapa_final if traza is not None else None) or None
         traza_pago_id = int(traza.pago_id) if traza is not None and traza.pago_id is not None else None
@@ -1686,9 +1688,9 @@ def _pago_con_error_desde_sync_item(
         observaciones = (
             f"{observaciones}; {PAGOS_GMAIL_OBS_USUARIO_OPERACIONES}"
         )[:255]
-    if monto_gmail_sync_requiere_revision_manual_usd(item.monto):
+    if monto_gmail_sync_requiere_revision_manual_usd(item.monto, banco=item.banco):
         observaciones = (
-            f"{observaciones}; monto >= {PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD} "
+            f"{observaciones}; monto {etiqueta_umbral_gmail(banco=item.banco)} "
             "(revision manual obligatoria)"
         )[:255]
     from app.services.pagos_gmail.parse_campos_comprobante import (
@@ -1950,18 +1952,18 @@ def guardar_sync_item(
     if item is None:
         raise HTTPException(status_code=404, detail=f"sync_item {item_id} no encontrado")
 
-    if monto_gmail_sync_requiere_revision_manual_usd(item.monto):
+    if monto_gmail_sync_requiere_revision_manual_usd(item.monto, banco=item.banco):
         return {
             "ok": False,
             "movido_a_pagos": False,
             "cuotas_aplicadas": 0,
             "pago_con_error_pendiente": False,
             "errores": [
-                f"Pagos con monto >= {PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD} requieren "
+                f"Pagos con monto {etiqueta_umbral_gmail(banco=item.banco)} requieren "
                 "revision manual. Use Editar para validar y aplicar con cascada."
             ],
             "mensaje": (
-                f"Monto >= {PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD}: no se puede "
+                f"Monto {etiqueta_umbral_gmail(banco=item.banco)}: no se puede "
                 "autoconciliar con Guardar. Use Editar."
             ),
         }

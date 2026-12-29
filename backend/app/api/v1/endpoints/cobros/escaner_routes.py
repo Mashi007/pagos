@@ -320,7 +320,7 @@ async def escaner_extraer_comprobante_infopagos(
         validacion_reglas = "Complete el número de operación o referencia."
 
     validacion_reglas = cpr.fusionar_validacion_reglas_monto_alto_escaneo(
-        validacion_reglas, monto, moneda=moneda
+        validacion_reglas, monto, moneda=moneda, institucion=inst
     )
 
     msg_rev = drm.digitalizacion_requiere_revision_manual(
@@ -331,7 +331,7 @@ async def escaner_extraer_comprobante_infopagos(
         notas_modelo=gem.get("notas") or "",
     )
     # Monto >= umbral (Bs o USD, sin convertir): cola manual visible en frontend.
-    monto_alto = cpr.monto_requiere_revision_manual(monto, moneda=moneda)
+    monto_alto = cpr.monto_requiere_revision_manual(monto, moneda=moneda, institucion=inst)
     requiere_revision_manual = aplicar_supresion_revision_serial_compuesto(
         bool(msg_rev) or monto_alto,
         validacion_campos,

@@ -528,6 +528,8 @@ def aplicar_reglas_ocr_post_gemini(
 
 # Montos escaneados/reportados >= este valor van a revision manual (USD o BS, sin convertir moneda).
 MONTO_UMBRAL_REVISION_MANUAL = 600.0
+# Binance: montos > este valor van a revision manual (cualquier moneda, sin convertir).
+MONTO_UMBRAL_REVISION_MANUAL_BINANCE = 400.0
 
 _RANGO_CUOTA_USD_MIN = 30.0
 _RANGO_CUOTA_USD_MAX = 500.0
@@ -927,33 +929,81 @@ def _monto_numerico_para_revision(val: Any, *, moneda: Optional[str] = None) -> 
     return parse_monto_comprobante(val, moneda=moneda)
 
 
-def monto_requiere_revision_manual(val: Any, *, moneda: Optional[str] = None) -> bool:
-    """True si el monto parseado es >= umbral de revision manual (sin convertir moneda)."""
+def _monto_numerico_binance(val: Any, *, moneda: Optional[str] = None) -> Optional[float]:
+    from decimal import Decimal
+
+    if isinstance(val, Decimal):
+        val = float(val)
+    return _monto_numerico_para_revision(val, moneda=moneda)
+
+
+def monto_requiere_revision_manual(
+    val: Any,
+    *,
+    moneda: Optional[str] = None,
+    institucion: Optional[str] = None,
+) -> bool:
+    """True si el monto parseado es >= umbral de revision manual (sin convertir moneda).
+
+    Binance: solo si es > ``MONTO_UMBRAL_REVISION_MANUAL_BINANCE``.
+    """
+    if _es_institucion_binance(institucion):
+        n_b = _monto_numerico_binance(val, moneda=moneda)
+        return n_b is not None and n_b > MONTO_UMBRAL_REVISION_MANUAL_BINANCE
     n = _monto_numerico_para_revision(val, moneda=moneda)
     if n is None:
         return False
     return n >= MONTO_UMBRAL_REVISION_MANUAL
 
 
+def nota_umbral_revision_manual(institucion: Optional[str] = None) -> str:
+    """Motivo corto de cola para montos fuera del umbral de autoconciliación."""
+    if _es_institucion_binance(institucion):
+        return f"monto > {MONTO_UMBRAL_REVISION_MANUAL_BINANCE:g}: revisión manual"
+    return f"monto ≥ {MONTO_UMBRAL_REVISION_MANUAL:g}: revisión manual"
+
+
 def moneda_reportado_es_bolivares(moneda: Optional[str]) -> bool:
     return (moneda or "").strip().upper() == "BS"
 
 
-def reportado_exento_autoconciliacion(val: Any, *, moneda: Optional[str] = None) -> bool:
+def reportado_exento_autoconciliacion(
+    val: Any,
+    *,
+    moneda: Optional[str] = None,
+    institucion: Optional[str] = None,
+) -> bool:
     """
     True si el reportado NO debe autoconciliar pese a validadores OK.
 
     Excepción de negocio: monto >= umbral en la moneda reportada (600 USD, 600 Bs,
     etc.; sin convertir). La unidad no importa: se compara la cifra numérica.
+    Binance: monto > 400 en cualquier moneda.
     """
-    return monto_requiere_revision_manual(val, moneda=moneda)
+    return monto_requiere_revision_manual(val, moneda=moneda, institucion=institucion)
 
 
-def mensaje_excepcion_autoconciliacion(val: Any, *, moneda: Optional[str] = None) -> str:
-    return mensaje_monto_revision_manual(val, moneda=moneda)
+def mensaje_excepcion_autoconciliacion(
+    val: Any,
+    *,
+    moneda: Optional[str] = None,
+    institucion: Optional[str] = None,
+) -> str:
+    return mensaje_monto_revision_manual(val, moneda=moneda, institucion=institucion)
 
 
-def mensaje_monto_revision_manual(val: Any, *, moneda: Optional[str] = None) -> str:
+def mensaje_monto_revision_manual(
+    val: Any,
+    *,
+    moneda: Optional[str] = None,
+    institucion: Optional[str] = None,
+) -> str:
+    if _es_institucion_binance(institucion):
+        n_b = _monto_numerico_binance(val, moneda=moneda) or 0.0
+        return (
+            f"El monto ({n_b:,.2f}) es superior a {MONTO_UMBRAL_REVISION_MANUAL_BINANCE:,.0f}; "
+            "requiere revisión manual antes de guardar o aplicar."
+        )
     n = _monto_numerico_para_revision(val, moneda=moneda) or 0.0
     return (
         f"El monto ({n:,.2f}) es igual o superior a {MONTO_UMBRAL_REVISION_MANUAL:,.0f}; "
@@ -980,11 +1030,12 @@ def fusionar_validacion_reglas_monto_alto_escaneo(
     monto: Any,
     *,
     moneda: Optional[str] = None,
+    institucion: Optional[str] = None,
 ) -> Optional[str]:
     """Añade observación de revision manual al escaneo si monto >= umbral (cualquier moneda)."""
-    if not reportado_exento_autoconciliacion(monto, moneda=moneda):
+    if not reportado_exento_autoconciliacion(monto, moneda=moneda, institucion=institucion):
         return validacion_reglas
-    msg = mensaje_excepcion_autoconciliacion(monto, moneda=moneda)
+    msg = mensaje_excepcion_autoconciliacion(monto, moneda=moneda, institucion=institucion)
     prev = (validacion_reglas or "").strip()
     if not prev:
         return msg

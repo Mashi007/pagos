@@ -36,6 +36,11 @@ import { createPortal } from 'react-dom'
 import { useNavigate, useLocation } from 'react-router-dom'
 
 import { REVISION_MANUAL_MODULE_ENABLED } from '../config/revisionManualModule'
+import {
+  esInstitucionBinance,
+  MONTO_UMBRAL_REVISION_MANUAL_BINANCE,
+  montoRequiereRevisionManual,
+} from '../utils/umbralRevisionManualMonto'
 
 import { useQueryClient } from '@tanstack/react-query'
 
@@ -155,11 +160,21 @@ function motivosColaManualReportado(row: PagoReportadoItem): string[] {
   const gem = String(row.gemini_coincide_exacto || '')
     .trim()
     .toLowerCase()
-  if (gem !== 'true' && gem !== '1') {
+  const esBinance = esInstitucionBinance(row.institucion_financiera)
+  if (!esBinance && gem !== 'true' && gem !== '1') {
     motivos.push(`Gemini no coincide exacto (${gem || 'vacío'})`)
   }
   const monto = Number(row.monto)
-  if (Number.isFinite(monto) && monto >= COBROS_MONTO_UMBRAL_REVISION_MANUAL) {
+  if (esBinance) {
+    if (montoRequiereRevisionManual(monto, row.institucion_financiera)) {
+      motivos.push(
+        `monto > ${MONTO_UMBRAL_REVISION_MANUAL_BINANCE}: revisión manual`
+      )
+    }
+  } else if (
+    Number.isFinite(monto) &&
+    monto >= COBROS_MONTO_UMBRAL_REVISION_MANUAL
+  ) {
     motivos.push(
       `monto ≥ ${COBROS_MONTO_UMBRAL_REVISION_MANUAL}: revisión manual`
     )

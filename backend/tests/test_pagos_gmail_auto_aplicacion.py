@@ -235,3 +235,53 @@ def test_nr_falla_si_no_queda_aplicado_a_cuotas(patched_nr, monkeypatch):
     assert out["ok"] is False
     assert out["motivo"] == "sin_cuotas_aplicadas"
     assert db.rollback_calls >= 1
+
+
+def _abcd_binance(db, monto, control="false"):
+    return crear_pago_conciliado_y_aplicar_cuotas_gmail_plantilla_abcd(
+        db,
+        cedula_columna="V12345678",
+        fecha_pago_str="01/01/2026",
+        monto_str=monto,
+        numero_referencia="474000759946477568",
+        institucion_bancaria="BINANCE",
+        link_comprobante="https://example.com/c.png",
+        fmt="C",
+        control_usuario_operaciones=control,
+    )
+
+
+def test_abcd_binance_aprueba_sin_control_usuario_operaciones(patched_abcd, monkeypatch):
+    db = _DummyDB()
+    monkeypatch.setattr(
+        "app.services.pago_binance_serial_unico.primer_pago_id_mismo_serial_binance",
+        lambda *_a, **_k: None,
+    )
+    monkeypatch.setattr(
+        "app.services.pago_numero_documento.referencia_serial_ambiguo_para_revision",
+        lambda *_a, **_k: False,
+    )
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.pagos._aplicar_pago_a_cuotas_interno",
+        lambda *_a, **_k: (1, 0),
+    )
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.pagos._estado_conciliacion_post_cascada",
+        lambda pago, _cc, _cp: setattr(pago, "conciliado", True),
+    )
+    monkeypatch.setattr(patched_abcd, "validar_suma_aplicada_vs_monto_pago", lambda *_a, **_k: None)
+    monkeypatch.setattr(patched_abcd, "pago_tiene_aplicaciones_cuotas", lambda *_a, **_k: True)
+
+    out = _abcd_binance(db, "400.00")
+    assert out["ok"] is True
+    assert out["etapa_final"] == "CUOTAS_OK"
+
+    monkeypatch.setattr(patched_abcd, "numero_documento_ya_registrado", lambda *_a, **_k: True)
+    assert _abcd_binance(_DummyDB(), "96.00")["motivo"] == "duplicado_documento"
+
+
+def test_abcd_binance_monto_superior_a_400_revision(patched_abcd):
+    out = _abcd_binance(_DummyDB(), "400.01", control="true")
+    assert out["ok"] is False
+    assert out["motivo"] == "monto_umbral_revision_manual"
+    assert "> 400" in out["detalle"]

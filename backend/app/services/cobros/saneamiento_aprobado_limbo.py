@@ -121,8 +121,9 @@ def _motivo_no_cargable(pr: PagoReportado) -> str:
         monto = float(getattr(pr, "monto", None) or 0)
     except (TypeError, ValueError):
         monto = 0.0
-    if reportado_exento_autoconciliacion(monto, moneda=mon):
-        return mensaje_excepcion_autoconciliacion(monto, moneda=mon)
+    inst = getattr(pr, "institucion_financiera", None)
+    if reportado_exento_autoconciliacion(monto, moneda=mon, institucion=inst):
+        return mensaje_excepcion_autoconciliacion(monto, moneda=mon, institucion=inst)
     return "No elegible para carga automática; revisión manual."
 
 
@@ -136,7 +137,8 @@ def _puede_intentar_carga_automatica(pr: PagoReportado) -> bool:
         monto = float(getattr(pr, "monto", None) or 0)
     except (TypeError, ValueError):
         monto = 0.0
-    if reportado_exento_autoconciliacion(monto, moneda=mon):
+    inst = getattr(pr, "institucion_financiera", None)
+    if reportado_exento_autoconciliacion(monto, moneda=mon, institucion=inst):
         return False
     return True
 

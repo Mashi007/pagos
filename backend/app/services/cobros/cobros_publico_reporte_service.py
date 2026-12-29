@@ -146,9 +146,10 @@ def aplicar_revision_manual_por_monto_alto_en_reportado(
         mensaje_excepcion_autoconciliacion,
     )
 
-    if not reportado_exento_autoconciliacion(monto, moneda=moneda_upper):
+    inst = getattr(pr, "institucion_financiera", None)
+    if not reportado_exento_autoconciliacion(monto, moneda=moneda_upper, institucion=inst):
         return False
-    extra = mensaje_excepcion_autoconciliacion(monto, moneda=moneda_upper)
+    extra = mensaje_excepcion_autoconciliacion(monto, moneda=moneda_upper, institucion=inst)
     prev = (getattr(pr, "gemini_comentario", None) or "").strip()
     pr.gemini_comentario = (f"{prev} {extra}".strip() if prev else extra)[:500]
     return True

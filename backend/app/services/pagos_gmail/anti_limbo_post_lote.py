@@ -165,7 +165,9 @@ def _reintentar_alta_auto_temporal(
         if not cedula or cedula.upper() == ERROR_CEDULA_EMAIL:
             skip += 1
             continue
-        if monto_gmail_sync_requiere_revision_manual_usd(row.monto):
+        if monto_gmail_sync_requiere_revision_manual_usd(
+            row.monto, fmt=fmt, banco=row.banco
+        ):
             skip += 1
             continue
         fp_raw = (row.fecha_pago or "").strip()

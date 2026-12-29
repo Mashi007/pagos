@@ -54,6 +54,7 @@ from app.services.cobros.recibo_cuotas_lookup import (
     texto_cuotas_aplicadas_pago_reportado,
 )
 from app.services.cobros import cobros_publico_reporte_service as cpr
+from app.services.cobros import binance_aprobacion_automatica as baa
 from app.services.cobros import digitalizacion_revision_manual as drm
 from app.services.cobros import infopagos_escaner_borrador_service as ieb
 from app.services.pagos_gmail.parse_campos_comprobante import ocr_borroso_indicado_en_texto
@@ -1067,8 +1068,14 @@ async def enviar_reporte_publico(
             pr.gemini_comentario = gemini_comentario
             # OCR ilegible / confirmación humana (calidad) → cola revisión manual.
             # No borrar el comentario Gemini: sirve de evidencia a Cobros.
+            es_binance = baa.es_reportado_binance(pr)
             try:
-                falla_validadores = reportado_falla_validadores_cobros(db_post, pr)
+                if es_binance:
+                    motivos_binance = baa.motivos_revision_manual_binance(db_post, pr)
+                    baa.anotar_motivos_revision_manual_binance(pr, motivos_binance)
+                    falla_validadores = bool(motivos_binance)
+                else:
+                    falla_validadores = reportado_falla_validadores_cobros(db_post, pr)
             except Exception as val_err:
                 logger.warning(
                     "[COBROS_PUBLIC] Validadores post-Gemini ref=%s (revision manual): %s",
@@ -1076,11 +1083,8 @@ async def enviar_reporte_publico(
                     val_err,
                 )
                 falla_validadores = True
-            if confirmo_humano or ocr_borroso_indicado_en_texto(
-                gemini_comentario,
-                ignorar_fecha=drm.es_institucion_binance_digitalizacion(
-                    getattr(pr, "institucion_financiera", None)
-                ),
+            if not es_binance and (
+                confirmo_humano or ocr_borroso_indicado_en_texto(gemini_comentario)
             ):
                 falla_validadores = True
                 prev = (pr.gemini_comentario or "").strip()
@@ -1488,7 +1492,12 @@ async def enviar_reporte_infopagos(
             pr.gemini_coincide_exacto = gemini_coincide_exacto
             pr.gemini_comentario = gemini_comentario
             validadores_started = perf_counter()
-            if confirmo_humano:
+            es_binance = baa.es_reportado_binance(pr)
+            if es_binance:
+                motivos_binance = baa.motivos_revision_manual_binance(db_post, pr)
+                baa.anotar_motivos_revision_manual_binance(pr, motivos_binance)
+                falla_validadores = bool(motivos_binance)
+            elif confirmo_humano:
                 # Escáner / calidad insuficiente: siempre cola manual (no autoconciliar).
                 falla_validadores = True
                 prev = (pr.gemini_comentario or "").strip()
@@ -1499,12 +1508,7 @@ async def enviar_reporte_infopagos(
                     )[:500]
             else:
                 falla_validadores = reportado_falla_validadores_cobros(db_post, pr)
-            if ocr_borroso_indicado_en_texto(
-                gemini_comentario,
-                ignorar_fecha=drm.es_institucion_binance_digitalizacion(
-                    getattr(pr, "institucion_financiera", None)
-                ),
-            ):
+            if not es_binance and ocr_borroso_indicado_en_texto(gemini_comentario):
                 falla_validadores = True
                 prev = (pr.gemini_comentario or "").strip()
                 nota_calidad = drm.MSG_REVISION_MANUAL_CALIDAD

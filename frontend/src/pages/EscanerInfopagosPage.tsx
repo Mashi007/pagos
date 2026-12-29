@@ -42,6 +42,7 @@ import {
 import { resolverInstitucionDesdeExtraccion } from './escanerInfopagosLoteModel'
 import { fechaPagoDesdeExtraccionOcrConfiable } from '../utils/escanerComprobanteInfopagos'
 import {
+  esInstitucionBinance,
   mensajeMontoRevisionManual,
   montoRequiereRevisionManual,
 } from '../utils/umbralRevisionManualMonto'
@@ -497,7 +498,9 @@ export default function EscanerInfopagosPage() {
     (res: EscanerInfopagosExtraerResponse) => {
       const s = res.sugerencia
       if (!s) return false
-      const fechaExtraida = fechaPagoDesdeExtraccionOcrConfiable(s.fecha_pago)
+      const fechaExtraida = fechaPagoDesdeExtraccionOcrConfiable(s.fecha_pago, {
+        permitirHoy: esInstitucionBinance(s.institucion_financiera),
+      })
       if (fechaExtraida) {
         setFechaPago(fechaExtraida)
         setFechaDetectada(fechaExtraida)
@@ -911,7 +914,7 @@ export default function EscanerInfopagosPage() {
     form.append('moneda', moneda)
     form.append('fuente_tasa_cambio', fuenteTasa)
     // OCR incompleto o monto alto → cola manual en Cobros, salvo revisión manual (mismo ambiente).
-    const montoAlto = montoRequiereRevisionManual(vM.valor)
+    const montoAlto = montoRequiereRevisionManual(vM.valor, institucion)
     if (
       !escanerDesdeRevisionPagos &&
       aplicarSupresionRevisionSerialCompuesto(
@@ -923,7 +926,7 @@ export default function EscanerInfopagosPage() {
       form.append('confirmacion_humana', 'true')
     }
     if (montoAlto) {
-      toast(mensajeMontoRevisionManual(Number(vM.valor)))
+      toast(mensajeMontoRevisionManual(Number(vM.valor), institucion))
     }
     if (borradorId) {
       form.append('borrador_id', borradorId)

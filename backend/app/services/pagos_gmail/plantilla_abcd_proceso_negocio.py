@@ -69,6 +69,9 @@ alta automática ni el botón **Guardar** del módulo Actualizaciones > Gmail: p
 
 *Implementación:* `monto_gmail_sync_requiere_revision_manual_usd` en este módulo; usada en
 pipeline, `pago_abcd_auto_service`, `pago_nr_auto_service` y `guardar_sync_item`.
+
+**Binance (C):** se aprueba automáticamente salvo serial duplicado o monto > 400 en
+cualquier moneda. El control `usuario_operaciones` ya no bloquea el alta.
 """
 
 from __future__ import annotations
@@ -86,6 +89,7 @@ from app.services.pago_numero_documento import (
 from app.services.pagos_gmail.helpers import format_monto_excel_pagos_gmail
 from app.services.pagos_gmail.parse_campos_comprobante import (
     MONTO_UMBRAL_REVISION_MANUAL,
+    MONTO_UMBRAL_REVISION_MANUAL_BINANCE,
     monto_requiere_revision_manual,
     seriales_banco_ambiguos_para_revision,
 )
@@ -369,18 +373,40 @@ BANCOS_PLANTILLA_ABCD = frozenset(
 )
 
 
-def monto_gmail_sync_requiere_revision_manual_usd(monto_str: Optional[str]) -> bool:
+def _institucion_umbral_gmail(fmt: Optional[str], banco: Optional[str]) -> Optional[str]:
+    if (fmt or "").strip().upper() == "C":
+        return "BINANCE"
+    return banco
+
+
+def monto_gmail_sync_requiere_revision_manual_usd(
+    monto_str: Optional[str],
+    *,
+    fmt: Optional[str] = None,
+    banco: Optional[str] = None,
+) -> bool:
     """
     True si el valor numerico parseado del comprobante es >= umbral
     (cualquier moneda en el texto: USD, Bs, USDT, etc.; sin convertir).
+    Binance (plantilla C): monto > 400.
     """
     raw = (monto_str or "").strip()
     if not raw or raw.upper() in ("NA", "NR"):
         return False
+    inst = _institucion_umbral_gmail(fmt, banco)
     txt = format_monto_excel_pagos_gmail(monto_str)
     if txt:
-        return monto_requiere_revision_manual(txt)
-    return monto_requiere_revision_manual(monto_str)
+        return monto_requiere_revision_manual(txt, institucion=inst)
+    return monto_requiere_revision_manual(monto_str, institucion=inst)
+
+
+def etiqueta_umbral_gmail(
+    *, fmt: Optional[str] = None, banco: Optional[str] = None
+) -> str:
+    """Condición de umbral legible, p. ej. ``>= 600.0`` o ``> 400`` (Binance)."""
+    if "BINANCE" in (_institucion_umbral_gmail(fmt, banco) or "").upper():
+        return f"> {MONTO_UMBRAL_REVISION_MANUAL_BINANCE:g}"
+    return f">= {PAGOS_GMAIL_UMBRAL_REVISION_MANUAL_USD}"
 
 
 def es_plantilla_banco_abcd(fmt: str) -> bool:

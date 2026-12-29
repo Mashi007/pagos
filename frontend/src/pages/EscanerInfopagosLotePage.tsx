@@ -947,7 +947,7 @@ export default function EscanerInfopagosLotePage() {
       form.append('moneda', fila.moneda)
       form.append('fuente_tasa_cambio', fuenteTasa)
       // OCR incompleto o monto >= 1000 (Bs/USD) → cola manual (salvo Serial compuesto en obs.).
-      const montoAlto = montoRequiereRevisionManual(vM.valor)
+      const montoAlto = montoRequiereRevisionManual(vM.valor, fila.institucion)
       if (
         aplicarSupresionRevisionSerialCompuesto(
           fila.requiereRevisionManual || montoAlto,
@@ -958,7 +958,7 @@ export default function EscanerInfopagosLotePage() {
         form.append('confirmacion_humana', 'true')
       }
       if (montoAlto) {
-        toast(mensajeMontoRevisionManual(Number(vM.valor)))
+        toast(mensajeMontoRevisionManual(Number(vM.valor), fila.institucion))
       }
       if (borradorIdFila) {
         form.append('borrador_id', borradorIdFila)
