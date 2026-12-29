@@ -922,16 +922,16 @@ class Settings(BaseSettings):
         default=True,
         description=(
             "Si True y ENABLE_AUTOMATIC_SCHEDULED_JOBS=True, el scheduler ejecuta el pipeline Gmail "
-            "America/Caracas en horarios fijos PAGOS_GMAIL_SCAN_SLOTS "
-            "(defecto 04:30, 08:00, 11:00, 16:30, 20:30); "
+            "America/Caracas 30 minutos antes de cada lote de Recibos (RECIBOS_CRON_SLOTS); "
             "solo correos inbox+media sin etiqueta de usuario (scan_filter=pending_identification). "
             "Por defecto True junto al scheduler automatico; False: solo «Procesar manualmente»."
         ),
     )
     PAGOS_GMAIL_SCAN_SLOTS: str = Field(
-        default="4:30,8:0,11:0,16:30,20:30",
+        default="",
         description=(
-            "Horarios Caracas H:MM separados por coma para escaneo Gmail programado."
+            "Horarios Caracas H:MM separados por coma para escaneo Gmail programado. "
+            "Vacío (defecto): 30 minutos antes de cada horario de RECIBOS_CRON_SLOTS."
         ),
     )
     ENABLE_BCV_WIDGET_TASA_JOB: bool = Field(

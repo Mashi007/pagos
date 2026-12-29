@@ -29,7 +29,7 @@ Cada vez que se añada o modifique un job programado:
 2. **01:00 diario:** sync CONCILIACIÓN (columna A + import hasta última fila) + caché Clientes Drive; **02:00** mismo sync + snapshot préstamos; no solapar otros jobs pesados en esos minutos.
 3. **03:00 diario:** auditoría cartera; no poner otro job pesado a **03:00** en lun–sáb.
 4. **04:00 diario:** limpieza de códigos; separar cachés masivos de domingo si hacían cluster (p. ej. `:35` y hora siguiente).
-5. **Gmail slots fijos** (p. ej. 04:30 / 08:00 / …): no coincidir en el mismo minuto con otro job crítico que sature CPU/BD. Finiquito ya no tiene cron.
+5. **Gmail 30 min antes de cada lote de Recibos** (04:30, 09:30, 11:20, 14:30, 16:30, 17:30, 18:30, 19:30, 20:30, 21:30): no coincidir en el mismo minuto con otro job crítico que sature CPU/BD. Finiquito ya no tiene cron.
 
 ## Eficiencia operativa
 

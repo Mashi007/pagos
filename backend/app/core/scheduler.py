@@ -11,7 +11,7 @@ Cuando esta activo:
 - 03:45  Catch-up huérfanos APROBADO (pagos sin/sub cuota_pagos con cupo) si ENABLE_CRON_PAGOS_HUERFANOS_CATCHUP.
 - 04:00  Limpieza codigos estado de cuenta.
 - Gmail sin etiqueta de usuario (America/Caracas, si PAGOS_GMAIL_SCHEDULED_SCAN_ENABLED=true):
-  lun-dom en horarios fijos PAGOS_GMAIL_SCAN_SLOTS (defecto 04:30, 08:00, 11:00, 16:30, 20:30).
+  lun-dom 30 minutos antes de cada lote de Recibos (RECIBOS_CRON_SLOTS).
 - Auditoría Email: si AUDITORIA_EMAIL_AUTO_ADVANCE_ENABLED, cadencia adaptativa reanuda
   escaneos paused/reanudables (activo ~5 min con cola; idle ~25 min sin candidatos).
 - lun-vie America/Caracas: bot GET al recuadro EUR+USD de bcv.org.ve (si ENABLE_BCV_WIDGET_TASA_JOB=true)
@@ -62,13 +62,27 @@ SCHEDULER_TZ = "America/Caracas"
 # El pool del scheduler usa 1 hilo: ningún job se solapa con otro (evita colisiones DB/API).
 
 # Gmail programado: horarios fijos America/Caracas (lun-dom).
-PAGOS_GMAIL_SCAN_TIMES: tuple[tuple[int, int], ...] = (
+PAGOS_GMAIL_SCAN_ANTES_RECIBOS_MIN = 30
+# Horario anterior: si sigue configurado en el entorno, se reemplaza por la alineación con Recibos.
+_PAGOS_GMAIL_SCAN_TIMES_LEGACY: tuple[tuple[int, int], ...] = (
     (4, 30),
     (8, 0),
     (11, 0),
     (16, 30),
     (20, 30),
 )
+
+
+def _slots_antes_de(
+    slots: tuple[tuple[int, int], ...], minutos: int
+) -> tuple[tuple[int, int], ...]:
+    out: list[tuple[int, int]] = []
+    for h, m in slots:
+        total = (h * 60 + m - minutos) % (24 * 60)
+        slot = (total // 60, total % 60)
+        if slot not in out:
+            out.append(slot)
+    return tuple(out)
 PAGOS_GMAIL_PENDING_SCAN_JOB_ID = "pagos_gmail_pending_scan_caracas"
 AUDITORIA_EMAIL_AUTO_ADVANCE_JOB_ID = "auditoria_email_auto_advance"
 # Recibos programados: horarios fijos Caracas (lun-dom).
@@ -85,6 +99,9 @@ RECIBOS_CRON_TIMES: tuple[tuple[int, int], ...] = (
     (22, 0),
 )
 RECIBOS_CRON_JOB_PREFIX = "recibos_conciliacion_email"
+PAGOS_GMAIL_SCAN_TIMES: tuple[tuple[int, int], ...] = _slots_antes_de(
+    RECIBOS_CRON_TIMES, PAGOS_GMAIL_SCAN_ANTES_RECIBOS_MIN
+)
 ESTADO_CUENTA_EMAIL_JOB_ID = "notificaciones_estado_cuenta_diario"
 ESTADO_CUENTA_CRON_JOB_PREFIX = "notificaciones_estado_cuenta"
 PREJUDICIAL_2_CUOTAS_EMAIL_JOB_ID = "notificaciones_prejudicial_2_cuotas_diario"
@@ -158,10 +175,13 @@ def _cron_slots_or_trigger(
 
 
 def _pagos_gmail_scan_times() -> tuple[tuple[int, int], ...]:
+    alineados = _slots_antes_de(_recibos_cron_times(), PAGOS_GMAIL_SCAN_ANTES_RECIBOS_MIN)
     raw = getattr(settings, "PAGOS_GMAIL_SCAN_SLOTS", None)
     if raw and str(raw).strip():
-        return _parse_hhmm_slots(str(raw), PAGOS_GMAIL_SCAN_TIMES)
-    return PAGOS_GMAIL_SCAN_TIMES
+        slots = _parse_hhmm_slots(str(raw), alineados)
+        if slots != _PAGOS_GMAIL_SCAN_TIMES_LEGACY:
+            return slots
+    return alineados
 
 
 def _pagos_gmail_scan_times_label() -> str:
