@@ -17,6 +17,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
 
 from app.core.deps import get_current_user, require_admin
+from app.utils.svg_sanitizer import sanitize_svg
 from app.schemas.auth import UserResponse
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
@@ -181,6 +182,20 @@ def _logo_exists_and_type(filename: str, db: Session) -> tuple[bool, Optional[st
     return True, _content_type_for_filename(safe)
 
 
+_LOGO_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox",
+}
+
+
+def _logo_response(content: bytes, filename: str) -> Response:
+    if filename.lower().endswith(".svg"):
+        try:
+            content = sanitize_svg(content)
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Logo no encontrado")
+    return Response(content=content, media_type=_content_type_for_filename(filename), headers=_LOGO_HEADERS)
+
+
 @router_logo.get("/logo/{filename}")
 def get_logo(filename: str, db: Session = Depends(get_db)):
     """
@@ -195,7 +210,10 @@ def get_logo(filename: str, db: Session = Depends(get_db)):
     if base_dir:
         path = os.path.join(base_dir, safe)
         if os.path.isfile(path) and os.path.normpath(path).startswith(os.path.normpath(base_dir)):
-            return FileResponse(path)
+            if safe.lower().endswith(".svg"):
+                with open(path, "rb") as f:
+                    return _logo_response(f.read(), safe)
+            return FileResponse(path, headers=_LOGO_HEADERS)
     _load_general_from_db(db)
     if _config_stub.get("logo_filename") != safe:
         raise HTTPException(status_code=404, detail="Logo no encontrado")
@@ -206,8 +224,7 @@ def get_logo(filename: str, db: Session = Depends(get_db)):
         content = base64.b64decode(row.valor)
     except Exception:
         raise HTTPException(status_code=500, detail="Logo corrupto")
-    media_type = _content_type_for_filename(safe)
-    return Response(content=content, media_type=media_type)
+    return _logo_response(content, safe)
 
 
 @router_logo.head("/logo/{filename}")
@@ -241,6 +258,11 @@ async def upload_logo(logo: UploadFile = File(..., alias="logo"), db: Session = 
         ext = logo.filename.rsplit(".", 1)[-1].lower()
     if ext not in ("svg", "png", "jpg", "jpeg"):
         ext = "png"
+    if ext == "svg":
+        try:
+            content = sanitize_svg(content)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="El archivo SVG no es válido")
     filename = f"logo-{uuid.uuid4().hex[:8]}.{ext}"
     base_url = os.environ.get("API_BASE_URL", "").rstrip("/")
     url = f"{base_url}/api/v1/configuracion/logo/{filename}" if base_url else f"/api/v1/configuracion/logo/{filename}"

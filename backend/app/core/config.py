@@ -377,14 +377,11 @@ class Settings(BaseSettings):
     )
     # Refresh token: duración en días (solo para renovar access token; no obliga a login hasta que expire).
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, description="Días hasta que expire el refresh token")
-    REMEMBER_ME_ACCESS_TOKEN_EXPIRE_DAYS: int = Field(default=30, description="Dias del access token cuando Recordarme esta activo")
-    REMEMBER_ME_REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=90, description="Dias del refresh token cuando Recordarme esta activo")
+    REMEMBER_ME_REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=14, description="Dias del refresh token cuando Recordarme esta activo")
 
     # Usuario admin único (auth sin tabla users). Opcional.
     ADMIN_EMAIL: Optional[str] = Field(None, description="Email del usuario admin para login")
     ADMIN_PASSWORD: Optional[str] = Field(None, description="Contraseña del usuario admin para login")
-    # Secreto para endpoint interno de restablecer contraseña (sincronizar usuario BD con ADMIN_PASSWORD).
-    RESET_PASSWORD_SECRET: Optional[str] = Field(None, description="Secreto para POST /api/v1/auth/admin/reset-password (header X-Admin-Secret)")
     # Secreto para ejecutar migración auditoria FK (POST /admin/run-migration-auditoria-fk con header X-Migration-Secret)
     MIGRATION_AUDITORIA_SECRET: Optional[str] = Field(None, description="Secreto para ejecutar migración auditoria FK (una sola vez)")
     # Email al que se envía la notificación cuando un usuario solicita "Olvidé mi contraseña" (para envío de nueva).
@@ -394,11 +391,10 @@ class Settings(BaseSettings):
     )
     # False = exige JWT cobros_public (OTP por correo) en validar-cedula y enviar-reporte publicos.
     COBROS_PUBLICO_OTP_DISABLED: bool = Field(
-        default=True,
+        default=False,
         description=(
-            "Por defecto True: reporte de pago rapicredit-cobros sin OTP "
-            "(estado de cuenta usa su propio flujo con verificacion). "
-            "Poner False para exigir OTP tambien en cobros publico."
+            "Por defecto False: reporte de pago rapicredit-cobros exige OTP por correo. "
+            "Poner True para desactivar el OTP en cobros publico."
         ),
     )
     COBROS_LIMBO_STARTUP_MAX_LOOPS: int = Field(
@@ -478,8 +474,14 @@ class Settings(BaseSettings):
     RATE_LIMIT_TRUST_X_FORWARDED_FOR: bool = Field(
         default=True,
         description=(
-            "Si True, los endpoints publicos pueden usar la primera IP valida de X-Forwarded-For "
-            "para rate limit cuando la peticion llega detras de proxy confiable."
+            "Si True, se usan las cabeceras del proxy para obtener la IP del cliente en rate limit."
+        ),
+    )
+    CLIENT_IP_PROXY_SECRET: Optional[str] = Field(
+        default=None,
+        description=(
+            "Secreto compartido con el servidor del frontend para firmar la IP real del cliente. "
+            "Con este valor, el backend ignora cabeceras X-Forwarded-For enviadas por el cliente."
         ),
     )
     @field_validator("SECRET_KEY")

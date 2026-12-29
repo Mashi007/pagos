@@ -5,12 +5,11 @@ Si REDIS_URL está configurada, usa Redis para límites distribuidos entre insta
 si no, usa memoria por proceso.
 """
 import time
-import ipaddress
 from collections import defaultdict
 from threading import Lock
 
 from fastapi import Request, HTTPException
-from app.core.config import settings
+from app.core.client_ip import resolve_client_ip
 
 try:
     from app.core.rate_limit_store import get_redis_client, check_rate_limit_redis
@@ -92,26 +91,33 @@ def check_rate_limit_estado_cuenta_verificar(ip: str) -> None:
         attempts.append(now)
 
 def get_client_ip(request: Request) -> str:
-    """
-    IP del cliente para rate limit.
-    - Usa X-Forwarded-For solo si RATE_LIMIT_TRUST_X_FORWARDED_FOR=True.
-    - Toma la primera IP valida del header para evitar basura o formatos invalidos.
-    """
-    if getattr(settings, "RATE_LIMIT_TRUST_X_FORWARDED_FOR", True):
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            for item in forwarded.split(","):
-                candidate = (item or "").strip()
-                if not candidate:
-                    continue
-                try:
-                    ipaddress.ip_address(candidate)
-                    return candidate
-                except ValueError:
-                    continue
-    if request.client:
-        return request.client.host
-    return "unknown"
+    """IP del cliente para rate limit (ver app.core.client_ip)."""
+    return resolve_client_ip(request)
+
+
+_identity_attempts: dict[str, list[float]] = defaultdict(list)
+
+
+def check_rate_limit_identity(scope: str, identity: str, window_sec: int, max_count: int, detail: str) -> None:
+    """Límite por identidad (cédula, correo) independiente de la IP."""
+    key = (identity or "").strip().upper()
+    if not key:
+        return
+    if check_rate_limit_redis is not None:
+        try:
+            if check_rate_limit_redis(scope, key, window_sec, max_count, detail):
+                return
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+    with _lock:
+        now = time.time()
+        attempts = _identity_attempts[f"{scope}:{key}"]
+        attempts[:] = [t for t in attempts if now - t < window_sec]
+        if len(attempts) >= max_count:
+            raise HTTPException(status_code=429, detail=detail)
+        attempts.append(now)
 
 
 def check_rate_limit_validar_cedula(ip: str) -> None:

@@ -9,6 +9,11 @@
     # GET / redirige a /pagos; healthCheckPath /health devuelve 200 JSON sin pasar por el proxy.
     healthCheckPath: /health
     envVars:
+      - key: CLIENT_IP_PROXY_SECRET
+        fromService:
+          name: pagos-backend
+          type: web
+          envVarKey: CLIENT_IP_PROXY_SECRET
       - key: NODE_VERSION
         value: 20.19.0
       # API_BASE_URL: URL del backend para proxy /api/*. Render la inyecta desde pagos-backend.
@@ -40,6 +45,8 @@
     # /health responde sin BD; /health/db puede marcar 503 si Postgres aun no acepta conexiones.
     healthCheckPath: /health
     envVars:
+      - key: CLIENT_IP_PROXY_SECRET
+        generateValue: true
       - key: PYTHON_VERSION
         value: 3.11.0
       # Misma ruta en build y runtime para el binario de Chromium (Playwright).

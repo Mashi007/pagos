@@ -1,19 +1,21 @@
 """
 Endpoints de autenticación (login, refresh, me, logout, forgot-password)
 """
+import hmac
 import logging
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.core.client_ip import resolve_client_ip
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.deps import staff_user_from_access_token_payload
+from app.core.deps import invalidate_auth_user_cache, staff_user_from_access_token_payload
 from app.core.env_admin_auth import is_configured_env_admin_email
 from app.core.email import send_email
 from app.core.email_config_holder import get_tickets_notify_emails
@@ -24,10 +26,17 @@ from app.core.security import (
     get_password_hash,
     verify_password,
 )
+from app.core.session_revocation import (
+    ENV_ADMIN_OWNER,
+    load_state,
+    new_claims,
+    owner_for_user,
+    revoke_session,
+)
 from app.core.user_utils import user_to_response
 from app.models.user import User
 from app.schemas.auth import (
-    AdminResetPasswordRequest,
+    LogoutRequest,
     ForgotPasswordRequest,
     LoginRequest,
     LoginResponse,
@@ -50,46 +59,34 @@ _FORGOT_RATE_LIMIT_WINDOW = 900  # 15 minutos
 _FORGOT_RATE_LIMIT_MAX = 3  # solicitudes por ventana
 
 
-def _require_reset_secret(x_admin_secret: Optional[str] = Header(None, alias="X-Admin-Secret")) -> None:
-    """Exige que X-Admin-Secret coincida con RESET_PASSWORD_SECRET. Solo para uso interno."""
-    if not settings.RESET_PASSWORD_SECRET or not settings.RESET_PASSWORD_SECRET.strip():
+# Fallos de login por cuenta, independientes de la IP.
+_LOGIN_FAILURES_BY_EMAIL: dict[str, list[float]] = defaultdict(list)
+_LOGIN_FAILURES_WINDOW = 900  # 15 minutos
+_LOGIN_FAILURES_MAX = 10
+
+
+def _check_account_lock(email: str) -> None:
+    now = time.time()
+    failures = _LOGIN_FAILURES_BY_EMAIL[email]
+    failures[:] = [t for t in failures if now - t < _LOGIN_FAILURES_WINDOW]
+    if len(failures) >= _LOGIN_FAILURES_MAX:
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail="Configure RESET_PASSWORD_SECRET en el servidor para usar este endpoint.",
-        )
-    if not x_admin_secret or x_admin_secret.strip() != settings.RESET_PASSWORD_SECRET.strip():
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Secreto inválido",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Demasiados intentos fallidos para esta cuenta. Espere 15 minutos e intente de nuevo.",
         )
 
 
-@router.post("/admin/reset-password")
-def admin_reset_password(
-    body: AdminResetPasswordRequest,
-    db: Session = Depends(get_db),
-    _: None = Depends(_require_reset_secret),
-):
-    """
-    Uso interno: restablece la contraseña del usuario con el email dado
-    a la contraseña actual ADMIN_PASSWORD. Así puedes alinear el usuario en BD con Render
-    sin tocar la base a mano. Requiere header X-Admin-Secret = RESET_PASSWORD_SECRET.
-    """
-    if not settings.ADMIN_PASSWORD or not settings.ADMIN_PASSWORD.strip():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="ADMIN_PASSWORD no está configurado en el servidor.",
-        )
-    email = body.email.lower().strip()
-    user = db.query(User).filter(User.email == email).first()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No existe un usuario con ese email.",
-        )
-    user.password_hash = get_password_hash(settings.ADMIN_PASSWORD)
-    db.commit()
-    return {"message": "Contraseña actualizada. El usuario puede iniciar sesión con ADMIN_PASSWORD."}
+def _login_failed(email: str) -> HTTPException:
+    _LOGIN_FAILURES_BY_EMAIL[email].append(time.time())
+    return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciales incorrectas")
+
+
+def _issue_tokens(db: Session, email: str, owner: str, remember: bool, sid: Optional[str] = None) -> tuple[str, str]:
+    claims = new_claims(db, owner, sid)
+    access = create_access_token(subject=email, extra={"email": email, **claims})
+    refresh_days = settings.REMEMBER_ME_REFRESH_TOKEN_EXPIRE_DAYS if remember else None
+    refresh_tok = create_refresh_token(subject=email, expire_days=refresh_days, extra={**claims, "rm": remember})
+    return access, refresh_tok
 
 
 @router.get("/status")
@@ -163,11 +160,8 @@ def _fake_user(email: str) -> UserResponse:
 
 
 def _get_client_ip(request: Request) -> str:
-    """Obtiene la IP del cliente (respeta X-Forwarded-For si está detrás de proxy)."""
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    """Obtiene la IP del cliente."""
+    return resolve_client_ip(request)
 
 
 def _check_login_rate_limit(ip: str) -> None:
@@ -205,37 +199,23 @@ def login(credentials: LoginRequest, request: Request, db: Session = Depends(get
 
     email = credentials.email.lower().strip()
 
-    # Recordarme: token largo (dias) o normal (minutos)
-    remember = credentials.remember if credentials.remember is not None else True
-    if remember:
-        access_expire_minutes = settings.REMEMBER_ME_ACCESS_TOKEN_EXPIRE_DAYS * 24 * 60
-        refresh_expire_days = settings.REMEMBER_ME_REFRESH_TOKEN_EXPIRE_DAYS
-        expires_in_seconds = access_expire_minutes * 60
-    else:
-        access_expire_minutes = None
-        refresh_expire_days = None
-        expires_in_seconds = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    _check_account_lock(email)
+
+    remember = bool(credentials.remember)
+    expires_in_seconds = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
 
     # 1) Buscar usuario en BD
     u = db.query(User).filter(User.email == email).first()
     if u:
-        if not u.is_active:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Credenciales incorrectas",
-            )
-        if not verify_password(credentials.password, u.password_hash):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Credenciales incorrectas",
-            )
+        if not u.is_active or not verify_password(credentials.password, u.password_hash):
+            raise _login_failed(email)
         _LOGIN_ATTEMPTS[client_ip] = []
+        _LOGIN_FAILURES_BY_EMAIL.pop(email, None)
         u.last_login = datetime.utcnow()
         db.commit()
         db.refresh(u)
         user = user_to_response(u)
-        access_token = create_access_token(subject=user.email, extra={"email": user.email}, expire_minutes=access_expire_minutes)
-        refresh_token = create_refresh_token(subject=user.email, expire_days=refresh_expire_days)
+        access_token, refresh_token = _issue_tokens(db, user.email, owner_for_user(u), remember)
         return LoginResponse(
             access_token=access_token,
             refresh_token=refresh_token,
@@ -246,24 +226,18 @@ def login(credentials: LoginRequest, request: Request, db: Session = Depends(get
 
     # 2) Fallback: admin desde env
     if not settings.ADMIN_EMAIL or not settings.ADMIN_PASSWORD:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Credenciales incorrectas",
-        )
+        raise _login_failed(email)
     admin_email_normalized = settings.ADMIN_EMAIL.lower().strip()
     hashed = get_password_hash(settings.ADMIN_PASSWORD)
     password_ok = verify_password(credentials.password, hashed)
     email_ok = email == admin_email_normalized
 
     if not (email_ok and password_ok):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Credenciales incorrectas",
-        )
+        raise _login_failed(email)
     _LOGIN_ATTEMPTS[client_ip] = []
+    _LOGIN_FAILURES_BY_EMAIL.pop(email, None)
     user = _fake_user(settings.ADMIN_EMAIL)
-    access_token = create_access_token(subject=user.email, extra={"email": user.email}, expire_minutes=access_expire_minutes)
-    refresh_token = create_refresh_token(subject=user.email, expire_days=refresh_expire_days)
+    access_token, refresh_token = _issue_tokens(db, user.email, ENV_ADMIN_OWNER, remember)
     return LoginResponse(
         access_token=access_token,
         refresh_token=refresh_token,
@@ -274,8 +248,30 @@ def login(credentials: LoginRequest, request: Request, db: Session = Depends(get
 
 
 @router.post("/logout")
-def logout():
-    """Cierre de sesión. El cliente debe eliminar tokens localmente. Respuesta 200 para coherencia."""
+def logout(
+    body: Optional[LogoutRequest] = Body(None),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    db: Session = Depends(get_db),
+):
+    """Cierre de sesión: revoca los tokens de la sesión actual."""
+    payload = None
+    if body and body.refresh_token:
+        candidate = decode_token(body.refresh_token)
+        if candidate and candidate.get("type") == "refresh":
+            payload = candidate
+    if payload is None and credentials and credentials.credentials:
+        candidate = decode_token(credentials.credentials)
+        if candidate and candidate.get("type") == "access" and candidate.get("scope") != "finiquito":
+            payload = candidate
+    sub = (payload or {}).get("sub")
+    if sub:
+        email = str(sub).strip().lower()
+        u = db.query(User).filter(User.email == email).first()
+        owner = owner_for_user(u) if u else (ENV_ADMIN_OWNER if is_configured_env_admin_email(email) else None)
+        if owner:
+            revoke_session(db, owner, payload)
+            db.commit()
+            invalidate_auth_user_cache(email)
     return {"message": "Sesión cerrada"}
 
 
@@ -298,15 +294,23 @@ def refresh(body: RefreshRequest, db: Session = Depends(get_db)):
     u = db.query(User).filter(User.email == email).first()
     if u and u.is_active:
         user = user_to_response(u)
-    elif is_configured_env_admin_email(email):
+        owner = owner_for_user(u)
+    elif u is None and is_configured_env_admin_email(email):
         user = _fake_user(email)
+        owner = ENV_ADMIN_OWNER
     else:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token de refresco invalido o usuario inexistente",
         )
-    access_token = create_access_token(subject=user.email, extra={"email": user.email})
-    new_refresh = create_refresh_token(subject=user.email)
+    if not load_state(db, owner).allows(payload):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sesión cerrada o revocada. Inicie sesión de nuevo.",
+        )
+    access_token, new_refresh = _issue_tokens(
+        db, user.email, owner, bool(payload.get("rm")), payload.get("sid")
+    )
     return {
         "access_token": access_token,
         "refresh_token": new_refresh,
@@ -353,7 +357,7 @@ def clear_rate_limits(
             detail="ADMIN_SECRET_CLEAR_LIMITS no configurado en servidor",
         )
     
-    if not x_admin_secret or x_admin_secret.strip() != secret.strip():
+    if not x_admin_secret or not hmac.compare_digest(x_admin_secret.strip().encode(), secret.strip().encode()):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Secreto inválido",
@@ -365,6 +369,7 @@ def clear_rate_limits(
     
     _LOGIN_ATTEMPTS.clear()
     _FORGOT_ATTEMPTS.clear()
+    _LOGIN_FAILURES_BY_EMAIL.clear()
     
     logger.info(f"Rate limits limpiados: {num_ips_login} IPs de login, {num_ips_forgot} IPs de forgot")
     

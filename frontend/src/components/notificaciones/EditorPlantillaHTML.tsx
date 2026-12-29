@@ -354,13 +354,14 @@ export function EditorPlantillaHTML({
 
           {mostrarPreview && (
             <div className="min-h-96 rounded-lg border border-gray-200 bg-white p-6">
-              <div
-                className="prose prose-sm max-w-none"
-                dangerouslySetInnerHTML={{
-                  __html:
-                    cuerpoHTML ||
-                    '<p style="color: #999; text-align: center;">El preview aparecer aqu...</p>',
-                }}
+              <iframe
+                title="Vista previa de la plantilla"
+                sandbox=""
+                className="h-96 w-full border-0 bg-white"
+                srcDoc={
+                  cuerpoHTML ||
+                  '<p style="color: #999; text-align: center;">El preview aparecerá aquí...</p>'
+                }
               />
             </div>
           )}

@@ -123,9 +123,9 @@ export class AuthService {
 
       clearAuthStorage()
 
-      // Recordarme: true por defecto (checkbox marcado). Solo sessionStorage si el usuario desmarca.
+      // Recordarme: false por defecto. La sesión vive en sessionStorage salvo que el usuario lo marque.
 
-      const remember = credentials.remember !== false
+      const remember = credentials.remember === true
 
       if (remember) {
         safeSetItem('access_token', accessToken)
@@ -187,12 +187,17 @@ export class AuthService {
 
   async logout(): Promise<void> {
     try {
-      await apiClient.post('/api/v1/auth/logout')
+      const refreshToken =
+        safeGetItem('refresh_token') || safeGetSessionItem('refresh_token')
+      await apiClient.post('/api/v1/auth/logout', {
+        refresh_token: refreshToken || null,
+      })
     } catch (error) {
       // Error silencioso para evitar loops de logging
     } finally {
       // Limpiar todo el almacenamiento de autenticación
 
+      this._meCached = null
       clearAuthStorage()
     }
   }

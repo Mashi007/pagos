@@ -113,7 +113,10 @@ def test_estado_cuenta_validar_cedula_no_expone_datos(client, cedula_cliente):
     assert "maria" not in r.text.lower()
 
 
-def test_cobros_validar_cedula_enmascara_nombre(client, cedula_cliente, staff):
+def test_cobros_validar_cedula_enmascara_nombre(client, cedula_cliente, staff, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "COBROS_PUBLICO_OTP_DISABLED", True)
     url = "/api/v1/cobros/public/validar-cedula"
     publico = client.get(url, params={"cedula": cedula_cliente}).json()
     assert publico["ok"] is True, publico

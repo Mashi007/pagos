@@ -8,7 +8,7 @@ from pydantic import BaseModel, EmailStr, Field
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=6, description="Mínimo 6 caracteres")
-    remember: Optional[bool] = True
+    remember: Optional[bool] = False
 
 
 class TokenResponse(BaseModel):
@@ -43,9 +43,8 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
-class AdminResetPasswordRequest(BaseModel):
-    """Solo uso interno: sincroniza contraseña del usuario en BD con ADMIN_PASSWORD."""
-    email: EmailStr
+class LogoutRequest(BaseModel):
+    refresh_token: Optional[str] = None
 
 
 class ForgotPasswordRequest(BaseModel):

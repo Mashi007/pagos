@@ -17,6 +17,8 @@ from sqlalchemy import func
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_admin
 from app.core.security import get_password_hash
+from app.core.deps import invalidate_auth_user_cache
+from app.core.session_revocation import owner_for_user, revoke_all
 from app.core.user_utils import split_nombre_completo_para_api, user_to_response
 from app.models.user import User
 from app.schemas.auth import UserResponse
@@ -284,11 +286,15 @@ def actualizar_usuario(
         u.is_active = body.is_active
     if body.password is not None and body.password.strip():
         u.password_hash = get_password_hash(body.password)
+        revoke_all(db, owner_for_user(u))
+    elif body.is_active is False:
+        revoke_all(db, owner_for_user(u))
 
     u.updated_at = datetime.utcnow()
     
     try:
         db.commit()
+        invalidate_auth_user_cache()
         if settings.DEBUG:
             print(f"[DEBUG] Usuario actualizado correctamente. Rol en BD: '{u.rol}'")
     except Exception as e:
@@ -312,7 +318,9 @@ def eliminar_usuario(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuario no encontrado")
     u.is_active = False
     u.updated_at = datetime.utcnow()
+    revoke_all(db, owner_for_user(u))
     db.commit()
+    invalidate_auth_user_cache(u.email)
     return None
 
 
@@ -345,7 +353,9 @@ def desactivar_usuario(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuario no encontrado")
     u.is_active = False
     u.updated_at = datetime.utcnow()
+    revoke_all(db, owner_for_user(u))
     db.commit()
+    invalidate_auth_user_cache(u.email)
     db.refresh(u)
     return user_to_response(u)
 

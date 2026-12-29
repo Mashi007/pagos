@@ -127,7 +127,7 @@ export function LoginForm() {
 
       password: '',
 
-      remember: true, // Recordarme activo por defecto (localStorage)
+      remember: false, // Recordarme desactivado por defecto (sessionStorage)
     },
   })
 
@@ -135,14 +135,14 @@ export function LoginForm() {
     try {
       clearError()
 
-      // Asegurar que remember sea boolean (por defecto true = Recordarme activo) y email en minúsculas
+      // Asegurar que remember sea boolean y email en minúsculas
 
       const loginData = {
         ...data,
 
         email: data.email.toLowerCase().trim(), // Convertir a minúsculas
 
-        remember: data.remember !== false, // true por defecto: persistir sesión en localStorage
+        remember: data.remember === true,
       }
 
       await login(loginData)
@@ -325,12 +325,12 @@ export function LoginForm() {
                     <label className="flex cursor-pointer items-center space-x-2">
                       <input
                         type="checkbox"
-                        checked={field.value !== false}
+                        checked={field.value === true}
                         onChange={e => field.onChange(e.target.checked)}
                         onBlur={field.onBlur}
                         ref={field.ref}
                         className="rounded border-gray-300 text-primary focus:ring-primary"
-                        aria-checked={field.value !== false}
+                        aria-checked={field.value === true}
                       />
 
                       <span className="text-sm text-muted-foreground">

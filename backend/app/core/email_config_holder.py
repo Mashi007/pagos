@@ -406,11 +406,8 @@ def prepare_for_db_storage(data: dict[str, Any]) -> dict[str, Any]:
                 # Limpiar el valor original para no guardarlo en texto plano
                 result[field] = None
             else:
-                # Sin ENCRYPTION_KEY o crypto falló: persistir en claro (legacy) para no perder la clave.
-                logger.warning(
-                    "Encriptacion no disponible para %s; se guardara en claro en BD.",
-                    field,
-                )
+                logger.error("No se pudo encriptar %s; no se guardará en claro.", field)
+                raise ValueError(f"No se pudo encriptar {field}. Revise ENCRYPTION_KEY.")
     
     return result
 

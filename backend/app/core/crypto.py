@@ -4,26 +4,28 @@ Used to encrypt sensitive values in database (API keys, passwords, etc.).
 
 Key management:
 - ENCRYPTION_KEY is loaded from settings.ENCRYPTION_KEY environment variable
-- If not set, a new key is generated and stored in .env (requires manual setup)
+- If not set, a key is derived from SECRET_KEY so values are never stored in plain text
 - Key format: base64-encoded 32-byte value as Fernet key
 """
 
-import os
 import base64
+import hashlib
+import hmac
 from typing import Optional
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 import logging
 
 logger = logging.getLogger(__name__)
 
-# Evitar repetir el WARNING de ENCRYPTION_KEY en cada uso (ej. cada envio de email)
-_warned_no_key = False
+def _derived_key(secret: str) -> bytes:
+    digest = hmac.new(secret.encode("utf-8"), b"pagos-encryption-key-v1", hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(digest)
 
 
 class EncryptionManager:
     """Manages encryption/decryption of sensitive values."""
     
-    _cipher: Optional[Fernet] = None
+    _cipher: Optional[MultiFernet] = None
     _key_str: Optional[str] = None
     
     @classmethod
@@ -35,24 +37,17 @@ class EncryptionManager:
         from app.core.config import settings
         
         key_str = getattr(settings, 'ENCRYPTION_KEY', None)
+        derived = Fernet(_derived_key(settings.SECRET_KEY))
         if not key_str:
-            global _warned_no_key
-            if not _warned_no_key:
-                _warned_no_key = True
-                logger.warning(
-                "ENCRYPTION_KEY not set in environment. "
-                "Generate a key with: python -c \"from cryptography.fernet import Fernet; "
-                "print(Fernet.generate_key().decode())\" and set ENCRYPTION_KEY in .env"
-            )
-            raise ValueError(
-                "ENCRYPTION_KEY not configured. Set ENCRYPTION_KEY environment variable "
-                "with a Fernet key (generate with: from cryptography.fernet import Fernet; "
-                "Fernet.generate_key())"
-            )
+            logger.info("ENCRYPTION_KEY not set; using key derived from SECRET_KEY.")
+            cls._cipher = MultiFernet([derived])
+            return
         
         try:
-            # Verify it's a valid Fernet key
-            cls._cipher = Fernet(key_str.encode() if isinstance(key_str, str) else key_str)
+            # Verify it's a valid Fernet key. The derived key stays readable for
+            # values stored before ENCRYPTION_KEY was configured.
+            primary = Fernet(key_str.encode() if isinstance(key_str, str) else key_str)
+            cls._cipher = MultiFernet([primary, derived])
             cls._key_str = key_str
         except Exception as e:
             logger.error("Invalid ENCRYPTION_KEY format: %s", e)
@@ -112,7 +107,7 @@ class EncryptionManager:
             raise ValueError(f"Decryption error: {e}")
     
     @classmethod
-    def generate_key() -> str:
+    def generate_key(cls) -> str:
         """
         Generate a new Fernet key for configuration.
         Call this once and store the result in .env as ENCRYPTION_KEY.

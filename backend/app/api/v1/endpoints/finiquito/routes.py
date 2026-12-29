@@ -20,6 +20,7 @@ from sqlalchemy.sql.expression import false as sql_false
 from app.core.config import settings
 from app.core.cobros_public_rate_limit import (
     check_rate_limit_finiquito_registro,
+    check_rate_limit_identity,
     check_rate_limit_finiquito_verificar_codigo,
     get_client_ip,
 )
@@ -92,7 +93,12 @@ from app.services.finiquito_otp_metrics import (
     finiquito_otp_bump,
     finiquito_otp_snapshot,
 )
-from app.utils.cedula_almacenamiento import normalizar_cedula_almacenamiento
+from app.utils.cedula_almacenamiento import (
+    expr_cedula_normalizada_para_comparar,
+    normalizar_cedula_almacenamiento,
+    texto_cedula_comparable_bd,
+)
+from app.utils.cliente_emails import emails_destino_desde_objeto
 
 logger = logging.getLogger(__name__)
 
@@ -1233,6 +1239,26 @@ def finiquito_public_registro(
     if not cedula or not email:
         raise HTTPException(status_code=400, detail="Cedula y correo son obligatorios.")
 
+    ip = get_client_ip(request)
+    try:
+        check_rate_limit_finiquito_registro(ip)
+    except HTTPException as e:
+        if e.status_code == 429:
+            finiquito_otp_bump("registro_rate_limit_429")
+        raise
+
+    cliente = (
+        db.query(Cliente)
+        .filter(expr_cedula_normalizada_para_comparar(Cliente.cedula) == texto_cedula_comparable_bd(cedula))
+        .first()
+    )
+    registrados = {d.lower() for d in emails_destino_desde_objeto(cliente)} if cliente else set()
+    if email not in registrados:
+        raise HTTPException(
+            status_code=400,
+            detail="La cedula y el correo no coinciden con nuestros registros.",
+        )
+
     por_cedula = db.query(FiniquitoUsuarioAcceso).filter(FiniquitoUsuarioAcceso.cedula == cedula).first()
     por_email = db.query(FiniquitoUsuarioAcceso).filter(FiniquitoUsuarioAcceso.email == email).first()
 
@@ -1248,14 +1274,6 @@ def finiquito_public_registro(
         )
     if por_cedula:
         return FiniquitoRegistroResponse(ok=True, message="Ya estaba registrado. Solicite codigo para ingresar.")
-
-    ip = get_client_ip(request)
-    try:
-        check_rate_limit_finiquito_registro(ip)
-    except HTTPException as e:
-        if e.status_code == 429:
-            finiquito_otp_bump("registro_rate_limit_429")
-        raise
 
     db.add(FiniquitoUsuarioAcceso(cedula=cedula, email=email, is_active=True))
     db.commit()
@@ -1307,6 +1325,10 @@ def finiquito_public_verificar_codigo(
         if e.status_code == 429:
             finiquito_otp_bump("verificar_rate_limit_429")
         raise
+    check_rate_limit_identity(
+        "finiquito_verificar_cedula", cedula, 900, 8,
+        "Demasiados intentos. Espere 15 minutos e intente de nuevo.",
+    )
 
     u = (
         db.query(FiniquitoUsuarioAcceso)

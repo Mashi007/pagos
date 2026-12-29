@@ -22,6 +22,9 @@ Ambas deben tener al menos: servidor (host), usuario y contraseña. Para Gmail u
 ## 2. Verificación rápida (health)
 
 - **`GET /api/v1/health`** – API viva.
+
+Los diagnósticos siguientes requieren `Authorization: Bearer <token de administrador>`.
+
 - **`GET /api/v1/health/db`** – BD conectada y tablas críticas (incluye `pagos_reportados`, `usuarios`).
 - **`GET /api/v1/health/cobros`** – Módulo Cobros listo:
   - `db_ok`: BD accesible.
