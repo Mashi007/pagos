@@ -168,3 +168,12 @@ def test_protected_route_with_valid_token_succeeds(client: TestClient):
     """Con usuario inyectado (override), la ruta protegida responde 200."""
     r = client.get("/api/v1/configuracion/notificaciones/envios")
     assert r.status_code == 200
+
+
+def test_forgot_password_ya_no_existe(client_no_auth: TestClient):
+    """El login ya no ofrece restablecimiento por correo."""
+    r = client_no_auth.post(
+        "/api/v1/auth/forgot-password",
+        json={"email": "alguien@example.com"},
+    )
+    assert r.status_code == 404

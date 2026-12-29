@@ -312,6 +312,20 @@ describe('LoginForm', () => {
       ).toBeInTheDocument()
     })
   })
+
+  it('al olvidar la contraseña solo indica contactar al Administrador', async () => {
+    const user = userEvent.setup()
+    renderWithRouter(<LoginForm />)
+
+    await user.click(screen.getByRole('button', { name: /olvidó su contraseña/i }))
+
+    expect(
+      screen.getByText(
+        /contacte al administrador para la provisión de una nueva clave/i
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /enviar solicitud/i })).toBeNull()
+  })
 })
 
 describe('Sidebar', () => {

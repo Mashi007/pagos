@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 
 import { z } from 'zod'
 
-import { Eye, EyeOff, Mail, Lock, Loader2 } from 'lucide-react'
+import { Eye, EyeOff, Mail, Lock } from 'lucide-react'
 
 import { motion } from 'framer-motion'
 
@@ -39,9 +39,9 @@ import { Logo } from '../../components/ui/Logo'
 
 import { useSimpleAuth } from '../../store/simpleAuthStore'
 
-import { getErrorMessage, isAxiosError } from '../../types/errors'
+import { isAxiosError } from '../../types/errors'
 
-import { authService, type LoginChallenge } from '../../services/authService'
+import { type LoginChallenge } from '../../services/authService'
 
 import { LoginCodeForm } from './LoginCodeForm'
 
@@ -82,24 +82,10 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>
 
-const forgotSchema = z.object({
-  email: z.string().min(1, 'Indique su correo').email('Correo inválido'),
-})
-
-const FORGOT_EMAIL_DESTINO = 'notificaciones@rapicreditca.com'
-
 export function LoginForm() {
   const [showPassword, setShowPassword] = useState(false)
 
   const [forgotOpen, setForgotOpen] = useState(false)
-
-  const [forgotEmail, setForgotEmail] = useState('')
-
-  const [forgotLoading, setForgotLoading] = useState(false)
-
-  const [forgotSuccess, setForgotSuccess] = useState(false)
-
-  const [forgotError, setForgotError] = useState<string | null>(null)
 
   const [challenge, setChallenge] = useState<LoginChallenge | null>(null)
 
@@ -375,15 +361,7 @@ export function LoginForm() {
                   <button
                     type="button"
                     className="text-sm text-primary hover:underline"
-                    onClick={() => {
-                      setForgotOpen(true)
-
-                      setForgotSuccess(false)
-
-                      setForgotError(null)
-
-                      setForgotEmail('')
-                    }}
+                    onClick={() => setForgotOpen(true)}
                   >
                     ¿Olvidó su contraseña?
                   </button>
@@ -409,99 +387,25 @@ export function LoginForm() {
               </form>
             )}
 
-            {/* Modal Olvidó su contraseña: envía notificación a notificaciones@rapicreditca.com */}
-
             <Dialog open={forgotOpen} onOpenChange={setForgotOpen}>
               <DialogContent className="max-w-md">
                 <DialogHeader>
-                  <DialogTitle>Restablecer contraseña</DialogTitle>
+                  <DialogTitle>Contraseña olvidada</DialogTitle>
 
                   <DialogDescription>
-                    Indique su correo electrónico. Se enviará una notificación a{' '}
-                    {FORGOT_EMAIL_DESTINO} para el envío de una nueva
-                    contraseña.
+                    Contacte al Administrador para la provisión de una nueva
+                    clave.
                   </DialogDescription>
                 </DialogHeader>
 
-                {forgotSuccess ? (
-                  <p className="py-2 text-sm text-green-700">
-                    Solicitud enviada. Se ha notificado al administrador.
-                    Recibirá un correo en {FORGOT_EMAIL_DESTINO} para gestionar
-                    el restablecimiento de su contraseña.
-                  </p>
-                ) : (
-                  <>
-                    <div className="py-2">
-                      <Input
-                        type="email"
-                        placeholder="su@correo.com"
-                        value={forgotEmail}
-                        onChange={e => setForgotEmail(e.target.value)}
-                        label="Correo electrónico"
-                        leftIcon={<Mail className="h-4 w-4" />}
-                        disabled={forgotLoading}
-                      />
-                    </div>
-
-                    {forgotError && (
-                      <p className="mt-2 text-sm text-red-600">{forgotError}</p>
-                    )}
-
-                    <DialogFooter>
-                      <Button
-                        variant="outline"
-                        onClick={() => setForgotOpen(false)}
-                        disabled={forgotLoading}
-                      >
-                        Cerrar
-                      </Button>
-
-                      <Button
-                        onClick={async () => {
-                          const result = forgotSchema.safeParse({
-                            email: forgotEmail.trim(),
-                          })
-
-                          if (!result.success) {
-                            const first =
-                              result.error.flatten().fieldErrors?.email?.[0] ??
-                              result.error.message
-
-                            setForgotError(first)
-
-                            return
-                          }
-
-                          setForgotError(null)
-
-                          const email = result.data.email
-
-                          setForgotLoading(true)
-
-                          try {
-                            await authService.forgotPassword(email)
-
-                            setForgotSuccess(true)
-                          } catch (e: unknown) {
-                            setForgotError(getErrorMessage(e))
-                          } finally {
-                            setForgotLoading(false)
-                          }
-                        }}
-                        disabled={forgotLoading || !forgotEmail.trim()}
-                      >
-                        {forgotLoading ? (
-                          <>
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            Enviando...
-                          </>
-                        ) : (
-                          'Enviar solicitud'
-                        )}
-                      </Button>
-                    </DialogFooter>
-                  </>
-                )}
+                <DialogFooter>
+                  <Button
+                    variant="outline"
+                    onClick={() => setForgotOpen(false)}
+                  >
+                    Cerrar
+                  </Button>
+                </DialogFooter>
               </DialogContent>
             </Dialog>
 

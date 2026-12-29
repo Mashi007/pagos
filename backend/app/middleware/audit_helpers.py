@@ -95,8 +95,6 @@ def is_auth_credential_path(path: str) -> bool:
     return (
         "/auth/login" in p
         or "/auth/refresh" in p
-        or "forgot-password" in p
-        or "/auth/forgot" in p
     )
 
 

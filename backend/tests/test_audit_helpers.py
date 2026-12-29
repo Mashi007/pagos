@@ -18,7 +18,6 @@ from app.middleware.audit_helpers import (
 def test_is_auth_credential_path():
     assert is_auth_credential_path("/api/v1/auth/login")
     assert is_auth_credential_path("/API/V1/auth/refresh")
-    assert is_auth_credential_path("/api/v1/auth/forgot-password")
     assert not is_auth_credential_path("/api/v1/pagos")
 
 

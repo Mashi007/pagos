@@ -1,5 +1,5 @@
 """
-Endpoints de autenticación (login, refresh, me, logout, forgot-password)
+Endpoints de autenticación (login, refresh, me, logout)
 """
 import hmac
 import logging
@@ -17,8 +17,6 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import invalidate_auth_user_cache, staff_user_from_access_token_payload
 from app.core.env_admin_auth import is_configured_env_admin_email
-from app.core.email import send_email
-from app.core.email_config_holder import get_tickets_notify_emails
 from app.core import staff_login_code, staff_session_schedule
 from app.core.email import mask_email_for_log
 from app.core.security import (
@@ -39,7 +37,6 @@ from app.core.user_utils import user_to_response
 from app.models.user import User
 from app.schemas.auth import (
     LogoutRequest,
-    ForgotPasswordRequest,
     LoginChallengeResponse,
     LoginRequest,
     LoginResendRequest,
@@ -57,12 +54,6 @@ security = HTTPBearer(auto_error=False)
 _LOGIN_ATTEMPTS: dict[str, list[float]] = defaultdict(list)
 _LOGIN_RATE_LIMIT_WINDOW = 60  # segundos
 _LOGIN_RATE_LIMIT_MAX = 5  # intentos por ventana
-
-# Rate limiting olvido de contraseña: IP -> timestamps (evitar abuso de envío de correos)
-_FORGOT_ATTEMPTS: dict[str, list[float]] = defaultdict(list)
-_FORGOT_RATE_LIMIT_WINDOW = 900  # 15 minutos
-_FORGOT_RATE_LIMIT_MAX = 3  # solicitudes por ventana
-
 
 # Fallos de login por cuenta, independientes de la IP.
 _LOGIN_FAILURES_BY_EMAIL: dict[str, list[float]] = defaultdict(list)
@@ -166,49 +157,6 @@ def auth_status():
     }
 
 
-@router.post("/forgot-password")
-def forgot_password(body: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
-    """
-    Solicitud de olvido de contraseña. Envía un correo a FORGOT_PASSWORD_NOTIFY_EMAIL
-    (por defecto notificaciones@rapicreditca.com) con el email del solicitante para que el
-    administrador pueda enviar una nueva contraseña o restablecerla.
-    Siempre devuelve 200 para no revelar si el email existe en el sistema.
-    Rate limit: 3 solicitudes por IP cada 15 minutos.
-    """
-    client_ip = _get_client_ip(request)
-    _check_forgot_rate_limit(client_ip)
-    email = body.email.lower().strip()
-    # Destino: primero contactos de Configuración > Email (tickets_notify_emails); si no hay, .env FORGOT_PASSWORD_NOTIFY_EMAIL; luego fallback
-    destinos_config = get_tickets_notify_emails()
-    if destinos_config:
-        destino = destinos_config[0].strip()
-    else:
-        destino = (getattr(settings, "FORGOT_PASSWORD_NOTIFY_EMAIL", None) or "notificaciones@rapicreditca.com").strip()
-    if destino.strip().lower() == "itmaster@rapicreditca.com":
-        destino = "notificaciones@rapicreditca.com"
-    if not destino or "@" not in destino:
-        logger.warning("FORGOT_PASSWORD_NOTIFY_EMAIL no configurado. No se envía correo de olvido de contraseña.")
-        return {"message": "Solicitud registrada. Si el correo está registrado, recibirá instrucciones."}
-
-    # Comprobar si el usuario existe (solo para el contenido del correo; no cambiamos la respuesta al cliente)
-    user = db.query(User).filter(User.email == email).first()
-    nombre_solicitante = (user.nombre or "").strip() if user else "Usuario no encontrado en BD"
-    existe = user is not None
-
-    asunto = "[RapiCredit] Solicitud de restablecimiento de contraseña"
-    cuerpo = (
-        f"Un usuario ha solicitado restablecer su contraseña.\n\n"
-        f"Correo del solicitante: {email}\n"
-        f"Nombre (si existe en BD): {nombre_solicitante}\n"
-        f"¿Existe en el sistema? {'Sí' if existe else 'No'}\n\n"
-        "Puede restablecer la contraseña desde el panel de Usuarios o enviar una nueva al solicitante."
-    )
-    ok, err = send_email([destino], asunto, cuerpo)
-    if not ok:
-        logger.warning("Error enviando correo de olvido de contraseña a %s: %s", destino, err)
-    return {"message": "Si el correo está registrado, se ha notificado al administrador para el restablecimiento de contraseña."}
-
-
 def _fake_user(email: str) -> UserResponse:
     """Usuario mínimo para auth sin tabla users (admin desde env)."""
     now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -241,19 +189,6 @@ def _check_login_rate_limit(ip: str) -> None:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Demasiados intentos de inicio de sesión. Espere un minuto e intente de nuevo.",
-        )
-    attempts.append(now)
-
-
-def _check_forgot_rate_limit(ip: str) -> None:
-    """Lanza 429 si se supera el límite de solicitudes de olvido de contraseña por IP."""
-    now = time.time()
-    attempts = _FORGOT_ATTEMPTS[ip]
-    attempts[:] = [t for t in attempts if now - t < _FORGOT_RATE_LIMIT_WINDOW]
-    if len(attempts) >= _FORGOT_RATE_LIMIT_MAX:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Demasiadas solicitudes de restablecimiento. Espere 15 minutos e intente de nuevo.",
         )
     attempts.append(now)
 
@@ -449,18 +384,14 @@ def clear_rate_limits(
             detail="Secreto inválido",
         )
     
-    # Limpiar ambos rate limits
     num_ips_login = len(_LOGIN_ATTEMPTS)
-    num_ips_forgot = len(_FORGOT_ATTEMPTS)
-    
+
     _LOGIN_ATTEMPTS.clear()
-    _FORGOT_ATTEMPTS.clear()
     _LOGIN_FAILURES_BY_EMAIL.clear()
-    
-    logger.info(f"Rate limits limpiados: {num_ips_login} IPs de login, {num_ips_forgot} IPs de forgot")
-    
+
+    logger.info("Rate limits de login limpiados: %s IPs", num_ips_login)
+
     return {
         "message": "Rate limits limpiados exitosamente",
         "ips_login_cleared": num_ips_login,
-        "ips_forgot_cleared": num_ips_forgot,
     }
