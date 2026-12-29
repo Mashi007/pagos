@@ -21,6 +21,7 @@ from app.core.database import get_db
 from app.core.config import settings
 from app.core.informe_pagos_config_holder import (
     CLAVE_INFORME_PAGOS_CONFIG,
+    serialize_informe_pagos_config,
     get_informe_pagos_config,
     get_google_oauth_client_id,
     get_google_oauth_client_secret,
@@ -208,7 +209,7 @@ def google_oauth_callback(
     cfg = get_informe_pagos_config()
     cfg["google_oauth_refresh_token"] = refresh_token
     update_from_api(cfg)
-    valor = json.dumps(get_informe_pagos_config())
+    valor = serialize_informe_pagos_config()
     config_row = db.get(Configuracion, CLAVE_INFORME_PAGOS_CONFIG)
     if config_row:
         config_row.valor = valor
@@ -376,10 +377,11 @@ def put_informe_pagos_configuracion(
     sync_from_db(force=True)
     data = payload.model_dump(exclude_none=True)
     # Solo no sobrescribir cuando es "***" o la clave no viene; "" sí limpia el campo
-    if data.get("google_credentials_json") == "***":
-        data.pop("google_credentials_json", None)
+    for campo in ("google_credentials_json", "google_oauth_client_secret"):
+        if data.get(campo) == "***":
+            data.pop(campo, None)
     update_from_api(data)
-    valor = json.dumps(get_informe_pagos_config())
+    valor = serialize_informe_pagos_config()
     row = db.get(Configuracion, CLAVE_INFORME_PAGOS_CONFIG)
     if row:
         row.valor = valor

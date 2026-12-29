@@ -46,6 +46,9 @@ def test_save_tokens_bd_when_file_fails(mock_db):
     assert path.startswith("postgresql:")
     assert CLAVE_COBRANZA_GMAIL_TOKENS in store
     data = json.loads(store[CLAVE_COBRANZA_GMAIL_TOKENS])
+    assert "rt-test" not in store[CLAVE_COBRANZA_GMAIL_TOKENS]
+    assert data["refresh_token"].startswith("enc:v1:")
+    data = creds_mod._load_cobranza_tokens_from_db(db)
     assert data["refresh_token"] == "rt-test"
     assert data["token"] == "at-test"
 

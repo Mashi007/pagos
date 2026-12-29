@@ -26,10 +26,10 @@ Render puede generar automáticamente algunas variables del sistema, pero **NO l
 3. Agrega manualmente cada variable:
 
 ```
-WHATSAPP_VERIFY_TOKEN=rapicredit_2024_secure_token_xyz123
+WHATSAPP_VERIFY_TOKEN=tu_token_de_verificacion
 WHATSAPP_ACCESS_TOKEN=tu_access_token_de_meta
-WHATSAPP_PHONE_NUMBER_ID=953020801227915
-WHATSAPP_BUSINESS_ACCOUNT_ID=1668996594067091
+WHATSAPP_PHONE_NUMBER_ID=tu_phone_number_id
+WHATSAPP_BUSINESS_ACCOUNT_ID=tu_business_account_id
 DATABASE_URL=postgresql://...
 SECRET_KEY=tu-clave-secreta
 ```
@@ -66,10 +66,10 @@ En el dashboard de Render, ve a **Environment** y agrega:
 
 ```bash
 # WhatsApp (OBLIGATORIAS)
-WHATSAPP_VERIFY_TOKEN=rapicredit_2024_secure_token_xyz123
+WHATSAPP_VERIFY_TOKEN=tu_token_de_verificacion
 WHATSAPP_ACCESS_TOKEN=tu_access_token_de_meta_aqui
-WHATSAPP_PHONE_NUMBER_ID=953020801227915
-WHATSAPP_BUSINESS_ACCOUNT_ID=1668996594067091
+WHATSAPP_PHONE_NUMBER_ID=tu_phone_number_id
+WHATSAPP_BUSINESS_ACCOUNT_ID=tu_business_account_id
 
 # Base de Datos (si usas PostgreSQL en Render)
 DATABASE_URL=postgresql://usuario:password@host:5432/dbname

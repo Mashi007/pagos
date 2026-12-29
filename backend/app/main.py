@@ -659,6 +659,18 @@ def on_startup():
                 delay_sec=2.0 if _on_render else 3.0,
             )
 
+            try:
+                from app.core.database import SessionLocal
+                from app.core.secret_fields import encrypt_existing_config_secrets
+
+                db_secrets = SessionLocal()
+                try:
+                    encrypt_existing_config_secrets(db_secrets)
+                finally:
+                    db_secrets.close()
+            except Exception as e:
+                logger.warning("No se pudieron cifrar los secretos de configuración existentes: %s", e)
+
             # Gmail Pagos: filas status='running' huérfanas tras SIGTERM/deploy bloquean POST .../gmail/run-now (409)
             # y entonces no corre el pipeline (extracción + etiquetas IMAGEN / estrella). Esto NO es un cron:
             # debe ejecutarse aunque ENABLE_AUTOMATIC_SCHEDULED_JOBS=false.

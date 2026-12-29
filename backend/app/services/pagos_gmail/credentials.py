@@ -13,6 +13,13 @@ from datetime import timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.config import settings
+from app.core.secret_fields import (
+    GMAIL_TOKEN_SECRET_FIELDS,
+    decrypt_fields,
+    dumps_encrypted,
+    encrypt_fields,
+    loads_decrypted,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +42,7 @@ def _load_cobranza_tokens_from_db(db: Optional[Any] = None) -> Optional[Dict[str
         if db is not None:
             row = db.get(Configuracion, CLAVE_COBRANZA_GMAIL_TOKENS)
             if row and row.valor:
-                data = json.loads(row.valor)
+                data = loads_decrypted(row.valor, GMAIL_TOKEN_SECRET_FIELDS)
                 return data if isinstance(data, dict) else None
             return None
         from app.core.database import SessionLocal
@@ -44,7 +51,7 @@ def _load_cobranza_tokens_from_db(db: Optional[Any] = None) -> Optional[Dict[str
         try:
             row = session.get(Configuracion, CLAVE_COBRANZA_GMAIL_TOKENS)
             if row and row.valor:
-                data = json.loads(row.valor)
+                data = loads_decrypted(row.valor, GMAIL_TOKEN_SECRET_FIELDS)
                 return data if isinstance(data, dict) else None
         finally:
             session.close()
@@ -57,7 +64,7 @@ def _save_cobranza_tokens_to_db(payload: Dict[str, Any], db: Optional[Any] = Non
     try:
         from app.models.configuracion import Configuracion
 
-        valor = json.dumps(payload)
+        valor = dumps_encrypted(payload, GMAIL_TOKEN_SECRET_FIELDS)
         if db is not None:
             row = db.get(Configuracion, CLAVE_COBRANZA_GMAIL_TOKENS)
             if row:
@@ -98,7 +105,7 @@ def load_cobranza_gmail_token_payload() -> Tuple[Optional[Dict[str, Any]], str]:
     if path and os.path.isfile(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+                data = decrypt_fields(json.load(f), GMAIL_TOKEN_SECRET_FIELDS)
             if isinstance(data, dict) and data.get("refresh_token"):
                 return data, "file"
         except Exception as e:
@@ -214,7 +221,7 @@ def get_pagos_gmail_credentials(
     elif cid and csec and path and os.path.isfile(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+                data = decrypt_fields(json.load(f), GMAIL_TOKEN_SECRET_FIELDS)
             refresh_token = data.get("refresh_token")
             if not refresh_token:
                 logger.warning("%s Archivo %s no contiene refresh_token. Revisar contenido del archivo.", CONFIG_LOG_PREFIX, path)
@@ -594,7 +601,7 @@ def save_cobranza_gmail_tokens(
         if parent:
             os.makedirs(parent, exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
+            json.dump(encrypt_fields(payload, GMAIL_TOKEN_SECRET_FIELDS), f, indent=2)
         saved_file = True
         logger.info("%s Tokens cobranza@ guardados en %s", CONFIG_LOG_PREFIX, path)
     except PermissionError:
