@@ -704,6 +704,18 @@ def _job_cobros_sanear_aprobado_limbo(
                 )
         except Exception as rev_err:
             logger.warning("[cobros] saneamiento en_revision: %s", rev_err)
+        try:
+            from app.services.cobros.binance_aprobacion_automatica import (
+                liberar_binance_en_revision,
+            )
+
+            n_binance = liberar_binance_en_revision(
+                db, max_ids=40 if barrido_fuerte else 16
+            )
+            if n_binance:
+                logger.info("[cobros] Binance liberados de revisión: %s", n_binance)
+        except Exception as bin_err:
+            logger.warning("[cobros] liberación Binance: %s", bin_err)
         gmail_linked = 0
         if incluir_gmail_traza:
             try:

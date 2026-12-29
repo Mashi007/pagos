@@ -120,3 +120,119 @@ def anotar_motivos_revision_manual_binance(pr: Any, motivos: List[str]) -> None:
         if m not in obs:
             obs = f"{obs} / {m}" if obs else m
     pr.observacion = obs[:2000] or None
+
+
+def aprobar_binance_si_corresponde(db: Session, pr: Any, log_tag: str) -> str:
+    """
+    Aprueba e importa un Binance en pendiente/en_revision si no es duplicado
+    y el monto no supera 400. Devuelve el estado final.
+    """
+    estado = (getattr(pr, "estado", None) or "").strip()
+    if not es_reportado_binance(pr) or estado not in ("pendiente", "en_revision"):
+        return estado or "skip"
+    motivos = motivos_revision_manual_binance(db, pr)
+    if motivos:
+        anotar_motivos_revision_manual_binance(pr, motivos)
+        pr.estado = "en_revision"
+        pr.falla_validadores_manual = True
+        db.add(pr)
+        db.commit()
+        return "en_revision"
+
+    from app.services.cobros.cobros_publico_reporte_service import (
+        intentar_importar_reportado_automatico,
+    )
+    from app.services.cobros.saneamiento_aprobado_limbo import (
+        asegurar_aprobado_no_queda_en_limbo,
+    )
+
+    ref = (getattr(pr, "referencia_interna", None) or "").strip() or str(pr.id)
+    pr.estado = "aprobado"
+    pr.falla_validadores_manual = False
+    db.add(pr)
+    db.commit()
+    db.refresh(pr)
+    intentar_importar_reportado_automatico(db, pr, ref, log_tag)
+    asegurar_aprobado_no_queda_en_limbo(db, pr, ref, log_tag)
+    try:
+        db.refresh(pr)
+    except Exception:
+        pass
+    return (getattr(pr, "estado", None) or "").strip() or "en_revision"
+
+
+_libera_lock = __import__("threading").Lock()
+_libera_last_run = 0.0
+_LIBERA_MIN_INTERVAL_SEC = 20.0
+
+
+def liberar_binance_en_revision_guarded(db: Session, *, max_ids: int = 8) -> int:
+    """Una pasada acotada al abrir el listado; no bloquea si otra ya corre."""
+    import time
+
+    global _libera_last_run
+    now = time.monotonic()
+    if now - _libera_last_run < _LIBERA_MIN_INTERVAL_SEC:
+        return 0
+    if not _libera_lock.acquire(blocking=False):
+        return 0
+    try:
+        _libera_last_run = time.monotonic()
+        return liberar_binance_en_revision(
+            db,
+            max_ids=max_ids,
+            deadline_monotonic=time.monotonic() + 4.0,
+        )
+    finally:
+        _libera_lock.release()
+
+
+def liberar_binance_en_revision(
+    db: Session,
+    *,
+    max_ids: int = 12,
+    deadline_monotonic: float | None = None,
+) -> int:
+    """Reintenta Binance que quedaron en revisión por reglas anteriores."""
+    import time
+
+    from app.models.pago_reportado import PagoReportado
+
+    # Mirar más filas que el cupo de importación: los duplicados o montos altos
+    # siguen en revisión y no deben tapar a los Binance que sí pueden aprobarse.
+    ids = list(
+        db.execute(
+            select(PagoReportado.id)
+            .where(
+                PagoReportado.estado.in_(("pendiente", "en_revision")),
+                PagoReportado.institucion_financiera.ilike("%binance%"),
+            )
+            .order_by(PagoReportado.id.desc())
+            .limit(max(max_ids * 4, max_ids))
+        )
+        .scalars()
+        .all()
+    )
+    liberados = 0
+    intentos = 0
+    for pid in ids:
+        if intentos >= max_ids:
+            break
+        if deadline_monotonic is not None and time.monotonic() > deadline_monotonic:
+            break
+        try:
+            pr = db.get(PagoReportado, int(pid))
+            if pr is None:
+                continue
+            if motivos_revision_manual_binance(db, pr):
+                aprobar_binance_si_corresponde(db, pr, "COBROS_BINANCE_LIBERA")
+                continue
+            intentos += 1
+            if aprobar_binance_si_corresponde(db, pr, "COBROS_BINANCE_LIBERA") == "importado":
+                liberados += 1
+        except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+    return liberados

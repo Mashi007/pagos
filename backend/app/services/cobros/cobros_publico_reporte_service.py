@@ -434,6 +434,15 @@ def intentar_importar_reportado_automatico(
         try:
             pr.estado = "en_revision"
             pr.falla_validadores_manual = True
+            nota = (
+                "Datos del recibo incompletos o marcadores OCR "
+                "(institución/operación/monto/fecha); no se pudo cargar a cartera."
+            )
+            prev_obs = (getattr(pr, "observacion", None) or "").strip()
+            if nota[:40] not in prev_obs:
+                pr.observacion = (
+                    f"{prev_obs} / {nota}".strip(" /") if prev_obs else nota
+                )[:2000]
             db.add(pr)
             db.commit()
             logger.info(

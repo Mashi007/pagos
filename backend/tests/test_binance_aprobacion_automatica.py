@@ -229,7 +229,7 @@ def _listar(pr):
             p.stop()
 
 
-def test_listado_binance_muestra_motivos_nuevos():
+def test_listado_binance_muestra_motivos_nuevos(sin_duplicados):
     assert _listar(_pr(monto=Decimal("500"))).observacion == "monto > 400: revisión manual"
     dup = _listar(_pr(estado="en_revision", observacion=baa.OBS_BINANCE_SERIAL_DUPLICADO))
     assert dup.observacion == baa.OBS_BINANCE_SERIAL_DUPLICADO
@@ -238,6 +238,9 @@ def test_listado_binance_muestra_motivos_nuevos():
     )
     assert auto.observacion == "[AUTOIMPORT] sin préstamo"
     assert _listar(_pr()).observacion is None
+    assert (
+        _listar(_pr(estado="en_revision", monto=Decimal("140.00"))).observacion is None
+    )
 
 
 def test_umbral_gmail():

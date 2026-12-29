@@ -638,6 +638,23 @@ def _list_pagos_reportados_payload(
         except Exception:
             pass
     _extender_timeout_listado_cobros(db)
+    try:
+        from app.services.cobros.binance_aprobacion_automatica import (
+            liberar_binance_en_revision_guarded,
+        )
+
+        if liberar_binance_en_revision_guarded(db):
+            from app.api.v1.endpoints.cobros.routes import (
+                _invalidate_cobros_listado_kpis_cache,
+            )
+
+            _invalidate_cobros_listado_kpis_cache()
+    except Exception as e:
+        logger.warning("[COBROS] liberación Binance falló: %s", e)
+        try:
+            db.rollback()
+        except Exception:
+            pass
     # Repeated documents remain queued; listing them must never delete reports.
     if cedula and str(cedula).strip():
         _reencolar_escaner_infopagos_aprobado_sin_gestion_por_cedula(

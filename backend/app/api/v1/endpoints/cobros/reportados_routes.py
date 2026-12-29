@@ -423,6 +423,20 @@ def list_pagos_reportados_y_kpis(
     except Exception:
         pass
 
+    try:
+        from app.services.cobros.binance_aprobacion_automatica import (
+            liberar_binance_en_revision_guarded,
+        )
+
+        if liberar_binance_en_revision_guarded(db):
+            _invalidate_cobros_listado_kpis_cache()
+    except Exception as e:
+        logger.warning("[COBROS] liberación Binance (listado-y-kpis): %s", e)
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
     # Purga antes del caché: listado-y-kpis no debe servir filas con banco REVISION_MANUAL.
     purga_revision_manual_n = 0
     try:
