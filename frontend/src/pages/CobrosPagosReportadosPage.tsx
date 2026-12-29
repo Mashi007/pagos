@@ -33,6 +33,7 @@ import React, {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { SoloItMaster } from '../components/auth/SoloItMaster'
+import { MONTO_UMBRAL_REVISION_MANUAL } from '../utils/umbralRevisionManualMonto'
 
 import { useNavigate, useLocation } from 'react-router-dom'
 
@@ -145,10 +146,10 @@ function formatMontoMoneda(monto: number, moneda: string): string {
 }
 
 /** Umbral alineado al backend (`MONTO_UMBRAL_REVISION_MANUAL`). */
-const COBROS_MONTO_UMBRAL_REVISION_MANUAL = 600
+const COBROS_MONTO_UMBRAL_REVISION_MANUAL = MONTO_UMBRAL_REVISION_MANUAL
 
 /**
- * Motivos de cola manual (100% = Gemini true + cero obs + monto < 600 + no duplicado).
+ * Motivos de cola manual (100% = Gemini true + cero obs + monto < 300 + no duplicado).
  * Evita mostrar "-" cuando la fila está en cola por Gemini, umbral o en_revision sin obs de reglas.
  */
 function motivosColaManualReportado(row: PagoReportadoItem): string[] {
