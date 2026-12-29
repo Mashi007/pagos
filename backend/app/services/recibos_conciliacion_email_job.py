@@ -24,8 +24,8 @@ Pagos subidos o editados en **revisión manual** por operador/admin/gerente disp
 correo al guardar (un envío por cédula; si el lote del día ya corrió, se reenvía el PDF
 actualizado sin crear otra fila de idempotencia).
 
-Envío automático por **lotes**: lun-dom en ``RECIBOS_CRON_SLOTS`` (defecto 05:00, 11:50, 17:00,
-21:00 Caracas) si ``ENABLE_RECIBOS_CONCILIACION_EMAIL_JOBS``. Opcional ``ENABLE_RECIBOS_ENVIO_INMEDIATO_CARTERA``
+Envío automático por **lotes**: lun-dom en ``RECIBOS_CRON_SLOTS`` (defecto 05:00, 10:00, 11:50,
+15:00, 17:00, 18:00, 19:00, 20:00, 21:00, 22:00 Caracas) si ``ENABLE_RECIBOS_CONCILIACION_EMAIL_JOBS``. Opcional ``ENABLE_RECIBOS_ENVIO_INMEDIATO_CARTERA``
 (disabled por defecto) dispara al alta en cartera; si está off, solo cron + manual admin.
 
 PDF: misma fuente que el portal (``obtener_datos_estado_cuenta_cliente`` + ``generar_pdf_estado_cuenta``),
