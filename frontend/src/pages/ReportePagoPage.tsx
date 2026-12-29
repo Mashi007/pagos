@@ -1038,6 +1038,7 @@ export default function ReportePagoPage({
         showNotification('error', res.error || 'Código inválido o expirado.')
         return
       }
+      dismissNotification()
       setTokenPublico(res.access_token)
       setCodigoSolicitado(false)
       setCodigoVerificacion('')
