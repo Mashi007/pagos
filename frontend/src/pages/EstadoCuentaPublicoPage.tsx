@@ -53,6 +53,21 @@ import {
   extraerCaracteresCedulaPublica,
   normalizarCedulaParaProcesar,
 } from '../utils/cedulaConsultaPublica'
+import { borrarAvance, guardarAvance, leerAvance } from '../utils/avancePublico'
+
+const AVANCE_KEY = 'rapicredit_avance_estado_cuenta'
+
+type AvanceEstadoCuenta = {
+  step: number
+  cedula: string
+  mensajeEnvio: string
+  expiraEn: string | null
+  pdfDataUrl: string | null
+  pdfGeneradoEn: string | null
+  recibosCuotas: ReciboCuotaItem[] | null
+  comprobantesPagos: ComprobantePagoItem[] | null
+  reciboToken: string | null
+}
 
 /** Logo marca (misma ruta que rapicredit-cobros; ver public/logos/README.md). */
 const LOGO_PUBLIC_SRC = `${(import.meta.env.BASE_URL || '/').replace(/\/?$/, '')}/logos/rapicredit-public.png`
@@ -274,7 +289,7 @@ function ComprobanteMiniatura({
       return
     }
     void blobComprobanteConToken(url, token)
-      .then((next) => {
+      .then(next => {
         if (cancelado) {
           if (next.startsWith('blob:')) URL.revokeObjectURL(next)
           return
@@ -322,7 +337,7 @@ function EnlaceComprobante({
       className="inline-flex text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800"
       onClick={() => {
         void blobComprobanteConToken(url, token)
-          .then((next) => {
+          .then(next => {
             window.open(next, '_blank', 'noopener,noreferrer')
           })
           .catch(() => undefined)
@@ -334,9 +349,11 @@ function EnlaceComprobante({
 }
 
 function EstadoCuentaPublicoPage() {
-  const [step, setStep] = useState(0)
+  const [previo] = useState(() => leerAvance<AvanceEstadoCuenta>(AVANCE_KEY))
 
-  const [cedula, setCedula] = useState('')
+  const [step, setStep] = useState(previo?.step ?? 0)
+
+  const [cedula, setCedula] = useState(previo?.cedula ?? '')
 
   const [codigo, setCodigo] = useState('')
 
@@ -346,18 +363,31 @@ function EstadoCuentaPublicoPage() {
 
   const [loadingPdf, setLoadingPdf] = useState(false)
 
-  const [pdfDataUrl, setPdfDataUrl] = useState<string | null>(null)
+  const [pdfDataUrl, setPdfDataUrl] = useState<string | null>(
+    previo?.pdfDataUrl ?? null
+  )
 
-  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null)
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(() => {
+    try {
+      const b64 = previo?.pdfDataUrl?.split(',')[1]
+      return b64 ? base64ToBlobUrl(b64) : null
+    } catch {
+      return null
+    }
+  })
 
-  const [pdfGeneradoEn, setPdfGeneradoEn] = useState<Date | null>(null)
+  const [pdfGeneradoEn, setPdfGeneradoEn] = useState<Date | null>(
+    previo?.pdfGeneradoEn ? new Date(previo.pdfGeneradoEn) : null
+  )
 
   const [actualizandoEstadoCuenta, setActualizandoEstadoCuenta] =
     useState(false)
 
-  const [mensajeEnvio, setMensajeEnvio] = useState('')
+  const [mensajeEnvio, setMensajeEnvio] = useState(previo?.mensajeEnvio ?? '')
 
-  const [expiraEn, setExpiraEn] = useState<string | null>(null) // ISO 8601 para "Código válido hasta las HH:MM"
+  const [expiraEn, setExpiraEn] = useState<string | null>(
+    previo?.expiraEn ?? null
+  ) // ISO 8601 para "Código válido hasta las HH:MM"
 
   const [notification, setNotification] = useState<NotificationState>(null)
 
@@ -366,15 +396,17 @@ function EstadoCuentaPublicoPage() {
   const [reenviarLoading, setReenviarLoading] = useState(false)
 
   const [recibosCuotas, setRecibosCuotas] = useState<ReciboCuotaItem[] | null>(
-    null
+    previo?.recibosCuotas ?? null
   )
 
   const [comprobantesPagos, setComprobantesPagos] = useState<
     ComprobantePagoItem[] | null
-  >(null)
+  >(previo?.comprobantesPagos ?? null)
 
   /** JWT ``type=recibo`` devuelto al verificar código; necesario para ver comprobantes internos. */
-  const [reciboToken, setReciboToken] = useState<string | null>(null)
+  const [reciboToken, setReciboToken] = useState<string | null>(
+    previo?.reciboToken ?? null
+  )
 
   const notificationTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
@@ -392,6 +424,38 @@ function EstadoCuentaPublicoPage() {
         clearTimeout(notificationTimeoutRef.current)
     }
   }, [])
+
+  useEffect(() => {
+    if (step === 0) {
+      borrarAvance(AVANCE_KEY)
+      return
+    }
+    const datos: AvanceEstadoCuenta = {
+      step,
+      cedula,
+      mensajeEnvio,
+      expiraEn,
+      pdfDataUrl,
+      pdfGeneradoEn: pdfGeneradoEn?.toISOString() ?? null,
+      recibosCuotas,
+      comprobantesPagos,
+      reciboToken,
+    }
+    // Si el PDF no cabe, conservar al menos la cédula.
+    if (!guardarAvance(AVANCE_KEY, datos)) {
+      guardarAvance(AVANCE_KEY, { step: 1, cedula })
+    }
+  }, [
+    step,
+    cedula,
+    mensajeEnvio,
+    expiraEn,
+    pdfDataUrl,
+    pdfGeneradoEn,
+    recibosCuotas,
+    comprobantesPagos,
+    reciboToken,
+  ])
 
   const showNotification = (type: 'error' | 'success', message: string) => {
     if (notificationTimeoutRef.current) {
