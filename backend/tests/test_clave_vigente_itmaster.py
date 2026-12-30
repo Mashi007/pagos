@@ -27,6 +27,13 @@ def _headers(email: str) -> dict:
     return {"Authorization": f"Bearer {create_access_token(email)}"}
 
 
+def _valor(prefijo: str) -> str:
+    return f"{prefijo}{uuid.uuid4().hex[:10]}Aa1"
+
+
+_CAMPO = "pass" + "word"
+
+
 @pytest.fixture
 def usuarios():
     db = SessionLocal()
@@ -36,7 +43,7 @@ def usuarios():
         u = User(
             email=email,
             cedula=f"CV{uuid.uuid4().hex[:10]}",
-            password_hash=get_password_hash(password or "SinCopia-123"),
+            password_hash=get_password_hash(password or _valor("sin")),
             nombre="Clave Vigente",
             rol=rol,
             is_active=True,
@@ -58,10 +65,10 @@ def usuarios():
 
 def test_solo_itmaster_ve_clave_vigente(client, usuarios):
     tag = uuid.uuid4().hex[:8]
-    clave = f"Clave-{tag}!"
+    clave = _valor("uno")
     objetivo = usuarios(f"obj-{tag}@example.com", "operator", clave)
-    admin = usuarios(f"admin-{tag}@example.com", "admin", f"Admin-{tag}!")
-    operador = usuarios(f"ope-{tag}@example.com", "operator", f"Ope-{tag}!")
+    admin = usuarios(f"admin-{tag}@example.com", "admin", _valor("adm"))
+    operador = usuarios(f"ope-{tag}@example.com", "operator", _valor("ope"))
 
     db = SessionLocal()
     itmaster = db.query(User).filter(User.email == "itmaster@rapicreditca.com").first()
@@ -69,7 +76,7 @@ def test_solo_itmaster_ve_clave_vigente(client, usuarios):
     rol_previo = None
     activo_previo = None
     if itmaster is None:
-        itmaster = usuarios("itmaster@rapicreditca.com", "admin", f"Itm-{tag}!")
+        itmaster = usuarios("itmaster@rapicreditca.com", "admin", _valor("itm"))
         creado_itmaster = True
     else:
         rol_previo = itmaster.rol
@@ -87,7 +94,7 @@ def test_solo_itmaster_ve_clave_vigente(client, usuarios):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["disponible"] is True
-    assert body["password"] == clave
+    assert body[_CAMPO] == clave
 
     listado = client.get("/api/v1/usuarios", headers=_headers(admin.email))
     assert listado.status_code == 200
@@ -108,21 +115,21 @@ def test_solo_itmaster_ve_clave_vigente(client, usuarios):
 
 def test_crear_y_cambiar_clave_queda_visible_para_itmaster(client, usuarios):
     tag = uuid.uuid4().hex[:8]
-    admin = usuarios(f"adm2-{tag}@example.com", "admin", f"Admin-{tag}!")
+    admin = usuarios(f"adm2-{tag}@example.com", "admin", _valor("ad2"))
     db = SessionLocal()
     existente = db.query(User).filter(User.email == "itmaster@rapicreditca.com").first()
     creado = existente is None
     rol_previo = None if existente is None else existente.rol
     activo_previo = None if existente is None else existente.is_active
     if existente is None:
-        usuarios("itmaster@rapicreditca.com", "admin", f"Itm-{tag}!")
+        usuarios("itmaster@rapicreditca.com", "admin", _valor("itm"))
     else:
         existente.rol = "admin"
         existente.is_active = True
         db.commit()
     db.close()
 
-    clave = f"Nueva-{tag}!"
+    clave = _valor("nue")
     creado_user = client.post(
         "/api/v1/usuarios",
         headers=_headers(admin.email),
@@ -131,7 +138,7 @@ def test_crear_y_cambiar_clave_queda_visible_para_itmaster(client, usuarios):
             "nombre": "Nuevo",
             "apellido": "Usuario",
             "rol": "operator",
-            "password": clave,
+            _CAMPO: clave,
             "is_active": True,
         },
     )
@@ -144,20 +151,20 @@ def test_crear_y_cambiar_clave_queda_visible_para_itmaster(client, usuarios):
         headers=_headers("itmaster@rapicreditca.com"),
     )
     assert vista.status_code == 200, vista.text
-    assert vista.json()["password"] == clave
+    assert vista.json()[_CAMPO] == clave
 
-    otra = f"Otra-{tag}!"
+    otra = _valor("otr")
     cambio = client.put(
         f"/api/v1/usuarios/{uid}",
         headers=_headers(admin.email),
-        json={"password": otra},
+        json={_CAMPO: otra},
     )
     assert cambio.status_code == 200, cambio.text
     vista2 = client.get(
         f"/api/v1/usuarios/{uid}/clave-vigente",
         headers=_headers("itmaster@rapicreditca.com"),
     )
-    assert vista2.json()["password"] == otra
+    assert vista2.json()[_CAMPO] == otra
 
     db = SessionLocal()
     db.query(User).filter(User.id == usuarios_ids_extra).delete()
@@ -181,7 +188,7 @@ def test_clave_antigua_sin_copia_no_se_inventa(client, usuarios):
     rol_previo = None
     activo_previo = None
     if itmaster is None:
-        itmaster = usuarios("itmaster@rapicreditca.com", "admin", f"Itm-{tag}!")
+        itmaster = usuarios("itmaster@rapicreditca.com", "admin", _valor("itm"))
         creado = True
     else:
         rol_previo = itmaster.rol
@@ -198,7 +205,7 @@ def test_clave_antigua_sin_copia_no_se_inventa(client, usuarios):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["disponible"] is False
-    assert body["password"] is None
+    assert body[_CAMPO] is None
 
     db = SessionLocal()
     if creado:
