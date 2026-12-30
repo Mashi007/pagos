@@ -516,7 +516,7 @@ if (API_URL) {
       const elapsedMs = Math.max(0, Date.now() - startedAt)
       const requestId = req._proxyRequestId || pickRequestId(req)
       console.error(
-        `❌ [proxy:error] request_id=${requestId} method=${req.method} path="${req.originalUrl || req.url}" elapsed_ms=${elapsedMs} target="${API_URL}" code=${errCode} error="${errName}: ${err.message}"`
+        `❌ [proxy:error] request_id=${requestId} method=${req.method} path="${String(req.originalUrl || req.url).replace(/([?&][^=&]*cedula[^=&]*=)[^&]*/gi, '$1***')}" elapsed_ms=${elapsedMs} target="${API_URL}" code=${errCode} error="${errName}: ${err.message}"`
       )
       if (!res.headersSent) {
         res.setHeader('Retry-After', '3')

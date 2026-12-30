@@ -91,6 +91,9 @@ def _path_para_log(request: Request) -> str:
             lk = k.lower()
             if lk in _QUERY_KEYS_SENSIBLE_LOG or lk.endswith("_token"):
                 masked.append((k, "[REDACTED]"))
+            elif "cedula" in lk:
+                # Dato personal: solo los últimos 4 caracteres, como en los demás logs.
+                masked.append((k, "***" + v[-4:] if len(v) > 4 else "***"))
             else:
                 masked.append((k, v))
         return f"{path}?{urlencode(masked, doseq=True)}"
