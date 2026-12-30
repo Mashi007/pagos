@@ -259,6 +259,45 @@ def _listado_kpis_sin_banco_revision_manual(payload: Any) -> Any:
         kept.append(it)
     dropped = sum(dropped_por_estado.values())
     if dropped <= 0:
+        return _listado_kpis_sin_duplicado_mismo_prestamo(payload)
+    out = dict(payload)
+    out["items"] = kept
+    try:
+        out["total"] = max(0, int(out.get("total") or 0) - dropped)
+    except (TypeError, ValueError):
+        pass
+    kpis = out.get("kpis")
+    if isinstance(kpis, dict):
+        kpis_out = dict(kpis)
+        for st, n in dropped_por_estado.items():
+            if st in kpis_out:
+                try:
+                    kpis_out[st] = max(0, int(kpis_out.get(st) or 0) - n)
+                except (TypeError, ValueError):
+                    pass
+        if "total" in kpis_out:
+            try:
+                kpis_out["total"] = max(0, int(kpis_out.get("total") or 0) - dropped)
+            except (TypeError, ValueError):
+                pass
+        out["kpis"] = kpis_out
+    return _listado_kpis_sin_duplicado_mismo_prestamo(out)
+
+
+def _listado_kpis_sin_duplicado_mismo_prestamo(payload: Any) -> Any:
+    """Quita de un payload cacheado filas con observación DUPLICADO MISMO PRESTAMO."""
+    if not isinstance(payload, dict):
+        return payload
+    items = payload.get("items")
+    if not isinstance(items, list) or not items:
+        return payload
+    from app.api.v1.endpoints.cobros.reportados_listado_payload import (
+        filtrar_items_duplicado_mismo_prestamo,
+    )
+
+    kept, dropped_por_estado = filtrar_items_duplicado_mismo_prestamo(items)
+    dropped = sum(dropped_por_estado.values())
+    if dropped <= 0:
         return payload
     out = dict(payload)
     out["items"] = kept

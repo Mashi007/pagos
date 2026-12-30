@@ -357,6 +357,50 @@ def _filtros_fecha_cedula_institucion_reportados(
     return out
 
 
+DUPLICADO_MISMO_PRESTAMO_OBS = "DUPLICADO MISMO PRESTAMO"
+
+
+def observacion_es_duplicado_mismo_prestamo(observacion: Optional[str]) -> bool:
+    """True si la observación de cola indica serial ya aplicado en el mismo préstamo."""
+    return DUPLICADO_MISMO_PRESTAMO_OBS in str(observacion or "").upper()
+
+
+def condicion_ocultar_duplicado_mismo_prestamo():
+    """Excluye de listado y KPI las filas cuya observación ya quedó persistida."""
+    return or_(
+        PagoReportado.observacion.is_(None),
+        ~PagoReportado.observacion.ilike(f"%{DUPLICADO_MISMO_PRESTAMO_OBS}%"),
+    )
+
+
+def _item_observacion_listado(item: Any) -> Optional[str]:
+    if isinstance(item, dict):
+        raw = item.get("observacion")
+    else:
+        raw = getattr(item, "observacion", None)
+    if raw is None:
+        return None
+    return str(raw)
+
+
+def filtrar_items_duplicado_mismo_prestamo(
+    items: List[Any],
+) -> Tuple[List[Any], Dict[str, int]]:
+    """Quita del listado las filas con observación DUPLICADO MISMO PRESTAMO."""
+    kept: List[Any] = []
+    dropped_por_estado: Dict[str, int] = {}
+    for it in items:
+        if observacion_es_duplicado_mismo_prestamo(_item_observacion_listado(it)):
+            if isinstance(it, dict):
+                estado_it = str(it.get("estado") or "").strip()
+            else:
+                estado_it = str(getattr(it, "estado", "") or "").strip()
+            dropped_por_estado[estado_it] = dropped_por_estado.get(estado_it, 0) + 1
+            continue
+        kept.append(it)
+    return kept, dropped_por_estado
+
+
 def _reencolar_escaner_infopagos_aprobado_sin_gestion_por_cedula(
     db: Session,
     *,
@@ -678,9 +722,12 @@ def _list_pagos_reportados_payload(
     if estado in ("rechazado", "importado"):
         q = _select_reportados_sin_blob().where(PagoReportado.estado == estado)
         count_q = select(func.count(PagoReportado.id)).where(PagoReportado.estado == estado)
+        ocultar_mismo = condicion_ocultar_duplicado_mismo_prestamo()
         for w in filtros:
             q = q.where(w)
             count_q = count_q.where(w)
+        q = q.where(ocultar_mismo)
+        count_q = count_q.where(ocultar_mismo)
         total = int(db.execute(count_q).scalar() or 0)
         q = q.order_by(
             case((PagoReportado.estado == "rechazado", 1), else_=0),
@@ -688,6 +735,10 @@ def _list_pagos_reportados_payload(
         ).offset((page - 1) * per_page).limit(per_page)
         rows = _rows_reportados_sin_blob(db, q)
         items = _pago_reportado_list_items_from_rows(db, rows)
+        items, dropped = filtrar_items_duplicado_mismo_prestamo(items)
+        dropped_n = sum(dropped.values())
+        if dropped_n:
+            total = max(0, total - dropped_n)
         return {"items": items, "total": total, "page": page, "per_page": per_page}
 
     # Cola manual: pendiente / en_revision que NO cumplen validadores.
@@ -698,6 +749,7 @@ def _list_pagos_reportados_payload(
 
     wh = _where_clauses_cola_reportados(estado, incluir_exportados, exportados_subq, filtros)
     wh.append(~condicion_banco_revision_manual())
+    wh.append(condicion_ocultar_duplicado_mismo_prestamo())
     wh_primer_scope = (
         _where_clauses_cola_reportados(None, incluir_exportados, exportados_subq, filtros)
         if estado in ("pendiente", "en_revision")
@@ -755,6 +807,25 @@ def _list_pagos_reportados_payload(
             if rows_page
             else []
         )
+        # El enriquecimiento puede persistir la observación; recuento posterior
+        # deja fuera las que acaban de marcarse como duplicado del mismo préstamo.
+        page_items, dropped = filtrar_items_duplicado_mismo_prestamo(page_items)
+        dropped_n = sum(dropped.values())
+        if dropped_n:
+            total = int(
+                db.execute(select(func.count(PagoReportado.id)).where(*wh_scan)).scalar()
+                or 0
+            )
+            if emit_counts:
+                by_estado_manual = {"pendiente": 0, "en_revision": 0}
+                for st, cnt in db.execute(
+                    select(PagoReportado.estado, func.count(PagoReportado.id))
+                    .where(*wh_scan)
+                    .group_by(PagoReportado.estado)
+                ):
+                    key = (st or "").strip()
+                    if key in by_estado_manual:
+                        by_estado_manual[key] = int(cnt or 0)
         out_fast: Dict[str, Any] = {
             "items": page_items,
             "total": total,
@@ -808,6 +879,8 @@ def _list_pagos_reportados_payload(
             if not _reportado_pasa_filtro_dedup_num_op(it, primer_num_op):
                 continue
             if not _item_falla_validadores_cola_manual(it):
+                continue
+            if observacion_es_duplicado_mismo_prestamo(getattr(it, "observacion", None)):
                 continue
             total += 1
             if emit_counts:
@@ -912,6 +985,7 @@ def _kpis_pagos_reportados_payload(
         )
     for w in filtros:
         base_term = base_term.where(w)
+    base_term = base_term.where(condicion_ocultar_duplicado_mismo_prestamo())
     base_term = base_term.group_by(PagoReportado.estado)
     for row in db.execute(base_term).all():
         if row.estado in counts:
@@ -928,6 +1002,7 @@ def _kpis_pagos_reportados_payload(
 
         wh_kpi = _where_clauses_cola_reportados(None, incluir_exportados, exportados_subq, filtros)
         wh_kpi.append(~condicion_banco_revision_manual())
+        wh_kpi.append(condicion_ocultar_duplicado_mismo_prestamo())
         wh_kpi_scan = list(wh_kpi) + _clausulas_filtro_falla_validadores_scan(
             db, estado=None
         )
