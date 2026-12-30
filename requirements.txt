@@ -15,7 +15,7 @@
 fastapi>=0.128.0
 uvicorn[standard]==0.38.0
 python-multipart>=0.0.18
-python-dotenv==1.2.1
+python-dotenv==1.2.2
 
 # ============================================
 # DATABASE
@@ -28,7 +28,7 @@ alembic==1.17.1
 # VALIDATION AND SERIALIZATION
 # ============================================
 pydantic==2.12.4
-pydantic-settings==2.12.0
+pydantic-settings==2.14.2
 email-validator==2.2.0
 typing-extensions==4.15.0
 annotated-types==0.7.0
@@ -39,7 +39,7 @@ annotated-types==0.7.0
 # ✅ MEJORA 2025-01-27: python-jose removido - NO se usa en el código
 # El código usa PyJWT directamente con algoritmo HS256 (HMAC-SHA256), que NO requiere ECDSA
 # Esto elimina completamente la dependencia de ecdsa y su vulnerabilidad CVE-2024-23342
-PyJWT==2.8.0  # Usado directamente en app/core/security.py con algoritmo HS256 (no requiere ECDSA)
+PyJWT==2.15.0  # Usado directamente en app/core/security.py con algoritmo HS256 (no requiere ECDSA)
 # ✅ COMPATIBILIDAD: passlib 1.7.4 lee bcrypt.__about__.__version__
 # bcrypt 4.1.0+ removió __about__ → AttributeError en Render. Usar 4.0.x.
 passlib[bcrypt]==1.7.4
@@ -57,7 +57,7 @@ pytz==2024.1
 # ============================================
 # ✅ ACTUALIZADO 2025-01-27: httpx 0.28.1 compatible con aiohttp>=3.13.3 (corrige 8 CVEs)
 httpx==0.28.1
-requests==2.32.5
+requests==2.33.0
 # ✅ ACTUALIZADO 2025-01-27: urllib3>=2.6.3 corrige 5 CVEs (CVE-2025-50182, CVE-2025-50181, CVE-2025-66418, CVE-2025-66471, CVE-2026-21441)
 urllib3>=2.6.3
 
@@ -83,7 +83,7 @@ playwright>=1.49.0
 # NOTIFICATIONS
 # ============================================
 # twilio==8.2.0  # NO USADO - WhatsApp se integra con Meta Developers API
-aiosmtplib==3.0.2
+aiosmtplib==5.1.2
 jinja2>=3.1.6
 
 # ============================================

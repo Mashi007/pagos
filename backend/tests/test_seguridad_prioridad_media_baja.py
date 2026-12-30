@@ -119,7 +119,8 @@ def _bearer(token):
 def _login(client, email, clave, **extra):
     r = client.post("/api/v1/auth/login", json={"email": email, "password": clave, **extra})
     assert r.status_code == 200, r.text
-    return r.json()
+    assert "refresh_token" not in r.json()
+    return {**r.json(), "refresh_token": r.cookies["rc_refresh"]}
 
 
 def _request(headers: dict, peer="10.0.0.1") -> Request:
@@ -200,7 +201,8 @@ def test_refresh_conserva_recordarme(client, usuario):
     assert s["expires_in"] == settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
     r = client.post("/api/v1/auth/refresh", json={"refresh_token": s["refresh_token"]})
     assert r.status_code == 200
-    nuevo = decode_token(r.json()["refresh_token"])
+    assert "refresh_token" not in r.json()
+    nuevo = decode_token(r.cookies["rc_refresh"])
     assert nuevo["rm"] is True
     assert nuevo["sid"] == decode_token(s["refresh_token"])["sid"]
 
@@ -303,3 +305,11 @@ def test_finiquito_registro_exige_correo_registrado(client, cedula_cliente, monk
     url = "/api/v1/finiquito/public/registro"
     r = client.post(url, json={"cedula": cedula_cliente, "email": "otro@example.com"})
     assert r.status_code == 400
+
+
+def test_refresh_funciona_solo_con_cookie(client, usuario):
+    _, email, clave = usuario
+    s = _login(client, email, clave)
+    r = client.post("/api/v1/auth/refresh", headers={"Cookie": f"rc_refresh={s['refresh_token']}"})
+    assert r.status_code == 200, r.text
+    assert "rc_refresh=" in r.headers["set-cookie"]

@@ -1637,7 +1637,7 @@ class ReporteService {
       // Crear un enlace temporal para descargar
 
       const blob = new Blob([response.data as BlobPart], {
-        type: response.headers['content-type'] || 'application/octet-stream',
+        type: String(response.headers['content-type'] || 'application/octet-stream'),
       })
 
       const downloadUrl = window.URL.createObjectURL(blob)

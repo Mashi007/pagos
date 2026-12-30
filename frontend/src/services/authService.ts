@@ -27,7 +27,7 @@ export interface LoginForm {
 export interface LoginResponse {
   access_token: string
 
-  refresh_token: string
+  refresh_token?: string
 
   token_type: string
 
@@ -53,7 +53,7 @@ export function isLoginChallenge(value: unknown): value is LoginChallenge {
 }
 
 export interface RefreshTokenRequest {
-  refresh_token: string
+  refresh_token?: string
 }
 
 export interface ChangePasswordRequest {
@@ -142,8 +142,6 @@ export class AuthService {
 
       const accessToken = response?.access_token
 
-      const refreshToken = response?.refresh_token
-
       const userRaw = response?.user
       const user = normalizeAuthUser(userRaw ?? null)
 
@@ -173,15 +171,11 @@ export class AuthService {
       if (remember) {
         safeSetItem('access_token', accessToken)
 
-        safeSetItem('refresh_token', refreshToken ?? '')
-
         safeSetItem('user', user)
 
         safeSetItem('remember_me', true)
       } else {
         safeSetSessionItem('access_token', accessToken)
-
-        safeSetSessionItem('refresh_token', refreshToken ?? '')
 
         safeSetSessionItem('user', user)
 
@@ -234,18 +228,12 @@ export class AuthService {
 
   async refreshToken(): Promise<AuthTokens> {
     try {
-      const refreshToken =
+      const legacyToken =
         safeGetItem('refresh_token') || safeGetSessionItem('refresh_token')
-
-      if (!refreshToken) {
-        throw new Error('No hay refresh token disponible')
-      }
 
       const response = await apiClient.post<AuthTokens>(
         '/api/v1/auth/refresh',
-        {
-          refresh_token: refreshToken,
-        }
+        { refresh_token: legacyToken || null }
       )
 
       // Actualizar tokens en almacenamiento
@@ -254,12 +242,8 @@ export class AuthService {
 
       if (rememberMe) {
         safeSetItem('access_token', response.access_token)
-
-        safeSetItem('refresh_token', response.refresh_token)
       } else {
         safeSetSessionItem('access_token', response.access_token)
-
-        safeSetSessionItem('refresh_token', response.refresh_token)
       }
 
       return response

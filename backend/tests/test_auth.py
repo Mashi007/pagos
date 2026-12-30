@@ -94,7 +94,9 @@ def test_login_success_returns_tokens_and_user(patched_settings, client: TestCli
     assert r.status_code == 200, r.text
     data = r.json()
     assert "access_token" in data
-    assert "refresh_token" in data
+    assert "refresh_token" not in data
+    cookie = r.headers["set-cookie"].lower()
+    assert "rc_refresh=" in cookie and "httponly" in cookie and "samesite=strict" in cookie
     assert data.get("token_type") == "bearer"
     assert "user" in data
     assert data["user"]["email"] == "admin@example.com"

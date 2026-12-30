@@ -1,0 +1,46 @@
+name: Seguridad
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 11 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  secretos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Solo los commits nuevos: el historial antiguo se limpia aparte.
+      - name: Gitleaks
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if git cat-file -e "${BASE}^{commit}" 2>/dev/null; then RANGO="${BASE}..HEAD"; else RANGO="-1 HEAD"; fi
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 git /repo --redact --log-opts="$RANGO"
+
+  dependencias:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: pip-audit
+        run: |
+          pip install pip-audit
+          # Pillow: aviso sin version corregida publicada; revisar periodicamente.
+          pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      # Falla solo con criticos; quedan avisos altos sin correccion compatible.
+      - name: npm audit
+        working-directory: frontend
+        run: npm audit --audit-level=critical

@@ -1017,13 +1017,10 @@ class ApiClient {
           try {
             const rememberMe = safeGetItem('remember_me', false)
 
-            const refreshToken = rememberMe
+            // Sesiones previas a la cookie HttpOnly: enviar una vez el token guardado.
+            const legacyToken = rememberMe
               ? safeGetItem('refresh_token', '')
               : safeGetSessionItem('refresh_token', '')
-
-            if (!refreshToken) {
-              throw new Error('No refresh token available')
-            }
 
             // Hacer la petición de refresh con validación estricta (lanzar error para 4xx)
 
@@ -1045,7 +1042,7 @@ class ApiClient {
               })
 
               response = await refreshClient.post('/api/v1/auth/refresh', {
-                refresh_token: refreshToken,
+                refresh_token: legacyToken || null,
               })
             } catch (error: any) {
               // Si el refresh token esté expirado o es inválido, el servidor devuelve 401
@@ -1068,19 +1065,17 @@ class ApiClient {
               throw new Error('Refresh token inválido o expirado')
             }
 
-            const { access_token, refresh_token: newRefreshToken } =
-              response.data
+            const { access_token } = response.data
+
+            safeRemoveItem('refresh_token')
+            safeRemoveSessionItem('refresh_token')
 
             // Guardar en el almacenamiento correspondiente usando funciones seguras
 
             if (rememberMe) {
               safeSetItem('access_token', access_token)
-
-              safeSetItem('refresh_token', newRefreshToken)
             } else {
               safeSetSessionItem('access_token', access_token)
-
-              safeSetSessionItem('refresh_token', newRefreshToken)
             }
 
             // Procesar todas las peticiones en cola
