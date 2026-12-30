@@ -19,6 +19,8 @@ from app.core.deps import invalidate_auth_user_cache, staff_user_from_access_tok
 from app.core.env_admin_auth import is_configured_env_admin_email
 from app.core import staff_login_code, staff_session_schedule
 from app.core.email import mask_email_for_log
+from app.core.rate_limit_store import check_rate_limit_redis
+from app.core.redis_client import get_redis_client
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -50,7 +52,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 security = HTTPBearer(auto_error=False)
 
-# Rate limiting en memoria: IP -> lista de timestamps de intentos de login
+# Rate limiting: Redis si hay REDIS_URL (sobrevive reinicios); memoria como respaldo.
 _LOGIN_ATTEMPTS: dict[str, list[float]] = defaultdict(list)
 _LOGIN_RATE_LIMIT_WINDOW = 60  # segundos
 _LOGIN_RATE_LIMIT_MAX = 5  # intentos por ventana
@@ -61,11 +63,28 @@ _LOGIN_FAILURES_WINDOW = 900  # 15 minutos
 _LOGIN_FAILURES_MAX = 10
 
 
+def _redis_call(metodo: str, *args):
+    """Ejecuta una orden en Redis; None si no hay Redis o falla."""
+    client = get_redis_client()
+    if not client:
+        return None
+    try:
+        return getattr(client, metodo)(*args)
+    except Exception as e:
+        logger.warning("Rate limit de login: Redis no disponible: %s", e)
+        return None
+
+
+def _account_key(email: str) -> str:
+    return f"rate_limit:login_fail:{email}"
+
+
 def _check_account_lock(email: str) -> None:
     now = time.time()
     failures = _LOGIN_FAILURES_BY_EMAIL[email]
     failures[:] = [t for t in failures if now - t < _LOGIN_FAILURES_WINDOW]
-    if len(failures) >= _LOGIN_FAILURES_MAX:
+    previos = int(_redis_call("get", _account_key(email)) or 0)
+    if max(previos, len(failures)) >= _LOGIN_FAILURES_MAX:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Demasiados intentos fallidos para esta cuenta. Espere 15 minutos e intente de nuevo.",
@@ -73,6 +92,9 @@ def _check_account_lock(email: str) -> None:
 
 
 def _login_failed(email: str) -> HTTPException:
+    total = _redis_call("incr", _account_key(email))
+    if total == 1:
+        _redis_call("expire", _account_key(email), _LOGIN_FAILURES_WINDOW)
     _LOGIN_FAILURES_BY_EMAIL[email].append(time.time())
     return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciales incorrectas")
 
@@ -197,6 +219,11 @@ def _get_client_ip(request: Request) -> str:
 
 def _check_login_rate_limit(ip: str) -> None:
     """Lanza 429 si se supera el límite de intentos de login por IP."""
+    if check_rate_limit_redis(
+        "login_ip", ip, _LOGIN_RATE_LIMIT_WINDOW, _LOGIN_RATE_LIMIT_MAX,
+        "Demasiados intentos de inicio de sesión. Espere un minuto e intente de nuevo.",
+    ):
+        return
     now = time.time()
     attempts = _LOGIN_ATTEMPTS[ip]
     # Eliminar intentos fuera de la ventana
@@ -207,6 +234,12 @@ def _check_login_rate_limit(ip: str) -> None:
             detail="Demasiados intentos de inicio de sesión. Espere un minuto e intente de nuevo.",
         )
     attempts.append(now)
+
+
+def _reset_login_limits(ip: str, email: str) -> None:
+    _LOGIN_ATTEMPTS[ip] = []
+    _LOGIN_FAILURES_BY_EMAIL.pop(email, None)
+    _redis_call("delete", f"rate_limit:login_ip:{ip}", _account_key(email))
 
 
 @router.post("/login", response_model=Union[LoginResponse, LoginChallengeResponse])
@@ -226,8 +259,7 @@ def login(credentials: LoginRequest, request: Request, response: Response, db: S
     if u:
         if not u.is_active or not verify_password(credentials.password, u.password_hash):
             raise _login_failed(email)
-        _LOGIN_ATTEMPTS[client_ip] = []
-        _LOGIN_FAILURES_BY_EMAIL.pop(email, None)
+        _reset_login_limits(client_ip, email)
         return _tras_credenciales(db, user_to_response(u), owner_for_user(u), remember, u, response)
 
     # 2) Fallback: admin desde env
@@ -240,8 +272,7 @@ def login(credentials: LoginRequest, request: Request, response: Response, db: S
 
     if not (email_ok and password_ok):
         raise _login_failed(email)
-    _LOGIN_ATTEMPTS[client_ip] = []
-    _LOGIN_FAILURES_BY_EMAIL.pop(email, None)
+    _reset_login_limits(client_ip, email)
     return _tras_credenciales(db, _fake_user(settings.ADMIN_EMAIL), ENV_ADMIN_OWNER, remember, None, response)
 
 
@@ -414,6 +445,11 @@ def clear_rate_limits(
 
     _LOGIN_ATTEMPTS.clear()
     _LOGIN_FAILURES_BY_EMAIL.clear()
+    client = get_redis_client()
+    if client:
+        for patron in ("rate_limit:login_ip:*", "rate_limit:login_fail:*"):
+            for key in client.scan_iter(patron):
+                client.delete(key)
 
     logger.info("Rate limits de login limpiados: %s IPs", num_ips_login)
 

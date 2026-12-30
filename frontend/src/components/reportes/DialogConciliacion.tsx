@@ -108,18 +108,13 @@ export function DialogConciliacion({
 
       const reader = new FileReader()
 
-      reader.onload = () => {
+      reader.onload = async () => {
         try {
           const data = reader.result as ArrayBuffer
 
-          const uint = new Uint8Array(data)
+          const { readExcelToJSON } = await import('../../types/exceljs')
 
-          import('xlsx').then(XLSX => {
-            const wb = XLSX.read(uint, { type: 'array' })
-
-            const sh = wb.Sheets[wb.SheetNames[0]]
-
-            const json: unknown[] = XLSX.utils.sheet_to_json(sh, { header: 1 })
+          const json: unknown[] = await readExcelToJSON(data)
 
             if (json.length < 2) {
               toast.error(
@@ -164,7 +159,6 @@ export function DialogConciliacion({
             validar(rows)
 
             toast.success(`Se cargaron ${rows.length} filas. Revise y guarde.`)
-          })
         } catch (err) {
           console.error(err)
 
@@ -338,7 +332,7 @@ export function DialogConciliacion({
                 <input
                   id="conciliacion-file"
                   type="file"
-                  accept=".xlsx,.xls"
+                  accept=".xlsx"
                   className="hidden"
                   onChange={handleFile}
                 />

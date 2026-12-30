@@ -363,10 +363,12 @@ class Settings(BaseSettings):
         description="Clave secreta para JWT"
     )
     ALGORITHM: str = "HS256"
+    MAX_REQUEST_BODY_MB: int = Field(default=25, ge=1, description="Tamaño máximo de una petición (archivos incluidos)")
+
     # Access token: duración en minutos. Override con ACCESS_TOKEN_EXPIRE_MINUTES en .env (ej. 240 = 4 horas).
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(
-        default=240,
-        description="Minutos hasta que expire el access token (default 4h). El refresh token sigue 7 días."
+        default=60,
+        description="Minutos hasta que expire el access token (default 1h). El refresh token sigue 7 días."
     )
     # Portal Finiquito (scope=finiquito): JWT más corto que el de personal; configurable por .env.
     FINIQUITO_ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(

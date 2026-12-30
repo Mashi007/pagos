@@ -1,3 +1,4 @@
+import { iniciarRenovacionDeSesion } from './utils/sessionKeepAlive'
 import React from 'react'
 
 import ReactDOM from 'react-dom/client'
@@ -133,6 +134,8 @@ if (!rootElement) {
   // Renderizar la aplicación
 
   try {
+    iniciarRenovacionDeSesion()
+
     ReactDOM.createRoot(rootElement).render(
       <React.StrictMode>
         <QueryClientProvider client={queryClient}>
