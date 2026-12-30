@@ -48,6 +48,14 @@ export interface UserListResponse {
   page_size: number
 }
 
+export interface ClaveVigenteResponse {
+  disponible: boolean
+
+  password: string | null
+
+  mensaje: string | null
+}
+
 export const userService = {
   // Listar usuarios
 
@@ -71,6 +79,16 @@ export const userService = {
 
   obtenerUsuario: async (userId: number): Promise<User> => {
     return await api.get<User>(`/api/v1/usuarios/${userId}`)
+  },
+
+  // Clave vigente: el backend solo la entrega a itmaster
+
+  obtenerClaveVigente: async (
+    userId: number
+  ): Promise<ClaveVigenteResponse> => {
+    return await api.get<ClaveVigenteResponse>(
+      `/api/v1/usuarios/${userId}/clave-vigente`
+    )
   },
 
   // Crear usuario

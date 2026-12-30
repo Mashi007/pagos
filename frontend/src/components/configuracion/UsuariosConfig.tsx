@@ -40,7 +40,19 @@ import { toast } from 'react-hot-toast'
 
 import { apiClient } from '../../services/api'
 
+import { useSimpleAuth } from '../../store/simpleAuthStore'
+
+import { isItMasterEmail } from '../../constants/staffEmails'
+
 export default function UsuariosConfig() {
+  const { user: currentUser } = useSimpleAuth()
+
+  const puedeVerClave = isItMasterEmail(currentUser?.email)
+
+  const [claveVigente, setClaveVigente] = useState<string | null>(null)
+
+  const [claveMensaje, setClaveMensaje] = useState<string | null>(null)
+
   const [usuarios, setUsuarios] = useState<User[]>([])
 
   const [loading, setLoading] = useState(false)
@@ -305,8 +317,27 @@ export default function UsuariosConfig() {
 
   const handleView = (usuario: User) => {
     setViewingUser(usuario)
-
+    setClaveVigente(null)
+    setClaveMensaje(null)
     setShowViewModal(true)
+
+    if (!puedeVerClave) return
+
+    void userService
+      .obtenerClaveVigente(usuario.id)
+      .then(res => {
+        if (res.disponible && res.password) {
+          setClaveVigente(res.password)
+        } else {
+          setClaveMensaje(
+            res.mensaje ||
+              'La clave vigente no está guardada. Asigne una nueva contraseña para poder verla.'
+          )
+        }
+      })
+      .catch(() => {
+        setClaveMensaje('No se pudo consultar la clave.')
+      })
   }
 
   const handleDelete = async (usuario: User) => {
@@ -946,6 +977,17 @@ export default function UsuariosConfig() {
                     <p className="text-sm text-gray-600">{viewingUser.email}</p>
                   </div>
                 </div>
+
+                {puedeVerClave && (
+                  <div>
+                    <p className="text-sm font-medium text-gray-500">
+                      Clave vigente
+                    </p>
+                    <p className="mt-1 font-mono text-sm text-gray-900">
+                      {claveVigente || claveMensaje || 'Consultando clave...'}
+                    </p>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>

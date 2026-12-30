@@ -22,6 +22,8 @@ class User(Base):
     email = Column(String(255), nullable=False, unique=True, index=True)
     cedula = Column(String(50), nullable=False, unique=True, index=True)
     password_hash = Column(String(255), nullable=False)
+    # Copia cifrada de la clave vigente. Solo itmaster puede consultarla.
+    password_cifrado = Column(String(512), nullable=True)
     nombre = Column(String(255), nullable=False)
     cargo = Column(String(100), nullable=True)
     rol = Column(String(20), nullable=False, server_default=text("'viewer'"))
