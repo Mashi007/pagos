@@ -54,6 +54,7 @@ import {
 } from '../services/cobrosService'
 
 import { PUBLIC_FLOW_SESSION_KEY } from '../config/env'
+import { borrarAvance, guardarAvance, leerAvance } from '../utils/avancePublico'
 
 import { TEXTO_AVISO_NUMERO_OPERACION_FORMULARIO } from '../constants/reporteCobrosDocumento'
 
@@ -105,6 +106,20 @@ const ALLOWED_FILE_TYPES = [
   'image/heif',
   'application/pdf',
 ]
+
+const AVANCE_KEY = 'rapicredit_avance_cobros'
+
+type AvanceCobros = {
+  step: number
+  cedula: string
+  nombre: string
+  emailParaVerificacion: string
+  puedeReportarBs: boolean
+  moneda: 'BS' | 'USD'
+  referencia: string
+  enviado: boolean
+  reporteEnRevision: boolean
+}
 
 function _extensionArchivoLower(file: File): string {
   const n = (file.name || '').toLowerCase()
@@ -811,15 +826,24 @@ export default function ReportePagoPage({
 
   const honeypotRef = useRef<HTMLInputElement>(null)
 
-  const [step, setStep] = useState(0)
+  // Solo cobros público; Infopagos (personal interno) no guarda avance.
+  const [previo] = useState(() =>
+    isInfopagos ? null : leerAvance<AvanceCobros>(AVANCE_KEY)
+  )
+
+  // El comprobante (archivo) no se puede guardar: desde la confirmación se
+  // vuelve al paso de adjuntarlo.
+  const [step, setStep] = useState(previo?.step === 7 ? 2 : (previo?.step ?? 0))
 
   const [loading, setLoading] = useState(false)
 
-  const [cedula, setCedula] = useState('')
+  const [cedula, setCedula] = useState(previo?.cedula ?? '')
 
-  const [nombre, setNombre] = useState('')
+  const [nombre, setNombre] = useState(previo?.nombre ?? '')
 
-  const [emailParaVerificacion, setEmailParaVerificacion] = useState('')
+  const [emailParaVerificacion, setEmailParaVerificacion] = useState(
+    previo?.emailParaVerificacion ?? ''
+  )
 
   const [institucion, setInstitucion] = useState('')
 
@@ -829,10 +853,12 @@ export default function ReportePagoPage({
 
   const [monto, setMonto] = useState('')
 
-  const [moneda, setMoneda] = useState<'BS' | 'USD'>('USD')
+  const [moneda, setMoneda] = useState<'BS' | 'USD'>(previo?.moneda ?? 'USD')
 
   /** Solo true tras validar cédula y si el backend confirma lista Bs. (cedulas_reportar_bs). */
-  const [puedeReportarBs, setPuedeReportarBs] = useState(false)
+  const [puedeReportarBs, setPuedeReportarBs] = useState(
+    previo?.puedeReportarBs ?? false
+  )
 
   const [numeroDocumento, setNumeroDocumento] = useState('')
 
@@ -842,9 +868,9 @@ export default function ReportePagoPage({
   const [requiereRevisionManualOcr, setRequiereRevisionManualOcr] =
     useState(false)
 
-  const [referencia, setReferencia] = useState('')
+  const [referencia, setReferencia] = useState(previo?.referencia ?? '')
 
-  const [enviado, setEnviado] = useState(false)
+  const [enviado, setEnviado] = useState(previo?.enviado ?? false)
 
   const [reciboToken, setReciboToken] = useState<string | null>(null)
 
@@ -853,7 +879,9 @@ export default function ReportePagoPage({
   const [descargandoRecibo, setDescargandoRecibo] = useState(false)
 
   /** True si el envio quedo en cola manual (validadores / umbral / OCR). */
-  const [reporteEnRevision, setReporteEnRevision] = useState(false)
+  const [reporteEnRevision, setReporteEnRevision] = useState(
+    previo?.reporteEnRevision ?? false
+  )
 
   const [messageForScreenReader, setMessageForScreenReader] = useState('')
 
@@ -864,6 +892,36 @@ export default function ReportePagoPage({
   const notificationTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
   )
+
+  useEffect(() => {
+    if (isInfopagos) return
+    if (step === 0) {
+      borrarAvance(AVANCE_KEY)
+      return
+    }
+    guardarAvance<AvanceCobros>(AVANCE_KEY, {
+      step,
+      cedula,
+      nombre,
+      emailParaVerificacion,
+      puedeReportarBs,
+      moneda,
+      referencia,
+      enviado,
+      reporteEnRevision,
+    })
+  }, [
+    isInfopagos,
+    step,
+    cedula,
+    nombre,
+    emailParaVerificacion,
+    puedeReportarBs,
+    moneda,
+    referencia,
+    enviado,
+    reporteEnRevision,
+  ])
 
   const showNotification = (type: NotificationType, message: string) => {
     if (notificationTimeoutRef.current)
@@ -2640,12 +2698,10 @@ export default function ReportePagoPage({
                   {(requiereRevisionManualOcr &&
                     (!esInstitucionBinance(institucionFinal) ||
                       !numeroDocumento.trim())) ||
-                  montoRequiereRevisionManual(
-                    parseMontoLatam(monto || '')
-                  ) ? (
+                  montoRequiereRevisionManual(parseMontoLatam(monto || '')) ? (
                     <>
-                      Una lista revisará su pago. No se enviará recibo hasta
-                      que cobranzas lo confirme.
+                      Una lista revisará su pago. No se enviará recibo hasta que
+                      cobranzas lo confirme.
                     </>
                   ) : isInfopagos ? (
                     <>
