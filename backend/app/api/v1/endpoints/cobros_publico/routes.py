@@ -1,10 +1,9 @@
 """
 Endpoints PÚBLICOS del módulo Cobros (formulario de reporte de pago).
 
-SEGURIDAD: Sin login de panel. Por defecto rapicredit-cobros exige OTP por correo y JWT cobros_public
-en validar-cedula, digitalizar-comprobante y enviar-reporte. COBROS_PUBLICO_OTP_DISABLED=True lo desactiva.
+SEGURIDAD: Sin login de panel. El reporte de pago rapicredit-cobros no exige código por correo.
 El bypass por origen=infopagos solo aplica cuando la petición trae Bearer válido de staff.
-Estado de cuenta publico usa endpoints propios con OTP (no este flag).
+Estado de cuenta publico usa endpoints propios con OTP.
 """
 
 import logging
@@ -68,7 +67,6 @@ from app.core.rol_normalization import canonical_rol
 from app.core.security import decode_token, create_recibo_infopagos_token, create_cobros_public_token
 from app.core.write_permissions import enforce_write_permission
 from app.schemas.auth import UserResponse
-from app.core.config import settings
 from app.core.encoding_config import texto_cliente_para_ui
 from app.core.email_config_holder import get_email_activo_servicio
 from app.utils.cliente_emails import emails_destino_desde_objeto, unir_destinatarios_log
@@ -373,10 +371,8 @@ def _is_internal_staff_request(request: Request, db: Session) -> bool:
 
 
 def _cobros_public_otp_required(interno: bool) -> bool:
-    """OTP cobros público: solo se omite para flujo interno autenticado."""
-    if settings.COBROS_PUBLICO_OTP_DISABLED:
-        return False
-    return not interno
+    """El reporte de pago público no exige código de confirmación al correo."""
+    return False
 
 
 def _bool_from_form(value: Optional[str]) -> bool:
