@@ -123,6 +123,14 @@ def _motivo_no_cargable(pr: PagoReportado) -> str:
         monto = 0.0
     if reportado_exento_autoconciliacion(monto, moneda=mon):
         return mensaje_excepcion_autoconciliacion(monto, moneda=mon)
+    from app.services.cobros.binance_aprobacion_automatica import (
+        OBS_BINANCE_MONEDA_BS,
+        es_reportado_binance,
+        binance_moneda_es_bolivares,
+    )
+
+    if es_reportado_binance(pr) and binance_moneda_es_bolivares(pr):
+        return OBS_BINANCE_MONEDA_BS
     return "No elegible para carga automática; revisión manual."
 
 
@@ -137,6 +145,13 @@ def _puede_intentar_carga_automatica(pr: PagoReportado) -> bool:
     except (TypeError, ValueError):
         monto = 0.0
     if reportado_exento_autoconciliacion(monto, moneda=mon):
+        return False
+    from app.services.cobros.binance_aprobacion_automatica import (
+        es_reportado_binance,
+        binance_moneda_es_bolivares,
+    )
+
+    if es_reportado_binance(pr) and binance_moneda_es_bolivares(pr):
         return False
     return True
 

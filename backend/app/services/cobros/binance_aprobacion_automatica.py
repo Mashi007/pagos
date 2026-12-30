@@ -3,7 +3,8 @@ Aprobación automática de pagos reportados Binance.
 
 Todo pago Binance se aprueba automáticamente salvo:
 - serial duplicado (cartera, pagos con error u otro reporte activo),
-- monto superior a 400 en cualquier moneda (sin convertir).
+- monto superior a 400 en cualquier moneda (sin convertir),
+- moneda BS (Binance Pay es USD/USDT; importar como bolívares convertiría el monto).
 
 Sin un serial utilizable no se puede descartar un duplicado, así que también
 queda en revisión manual.
@@ -39,6 +40,7 @@ from app.services.pagos_gmail.parse_campos_comprobante import (
 
 OBS_BINANCE_SIN_SERIAL = "BINANCE sin Id. de orden: revisión manual"
 OBS_BINANCE_SERIAL_DUPLICADO = "DUPLICADO: serial Binance ya registrado"
+OBS_BINANCE_MONEDA_BS = "BINANCE en bolívares: revisión manual"
 
 
 def es_reportado_binance(pr: Any) -> bool:
@@ -52,8 +54,14 @@ def binance_tiene_serial_utilizable(pr: Any) -> bool:
     return any(ch.isdigit() for ch in serial)
 
 
+def binance_moneda_es_bolivares(pr: Any) -> bool:
+    """Binance Pay se liquida en USD/USDT. Un reporte en BS convertiría el monto al importar."""
+    mon = (getattr(pr, "moneda", None) or "").strip().upper()
+    return mon == "BS"
+
+
 def motivos_revision_manual_binance_contenido(pr: Any) -> List[str]:
-    """Motivos visibles en el propio reporte (serial ausente o monto alto)."""
+    """Motivos visibles en el propio reporte (serial ausente, monto alto o moneda BS)."""
     motivos: List[str] = []
     if monto_requiere_revision_manual(
         getattr(pr, "monto", None),
@@ -62,6 +70,8 @@ def motivos_revision_manual_binance_contenido(pr: Any) -> List[str]:
         motivos.append(NOTA_UMBRAL_REVISION_MANUAL)
     if not binance_tiene_serial_utilizable(pr):
         motivos.append(OBS_BINANCE_SIN_SERIAL)
+    if binance_moneda_es_bolivares(pr):
+        motivos.append(OBS_BINANCE_MONEDA_BS)
     return motivos
 
 

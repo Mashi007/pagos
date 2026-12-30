@@ -44,6 +44,11 @@ def test_puede_intentar_carga_ok_recibo_real():
     assert _puede_intentar_carga_automatica(pr) is True
 
 
+def test_puede_intentar_carga_rechaza_binance_en_bolivares():
+    pr = _pr(institucion_financiera="BINANCE", moneda="BS", monto=180.0)
+    assert _puede_intentar_carga_automatica(pr) is False
+
+
 def test_asegurar_demote_si_sigue_aprobado():
     db = MagicMock()
     pr = _pr()

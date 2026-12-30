@@ -426,18 +426,35 @@ def intentar_importar_reportado_automatico(
         monto0 = float(getattr(pr, "monto", None) or 0)
     except (TypeError, ValueError):
         mon0, monto0 = "BS", 0.0
-    if (not reportado_datos_cargables_a_cartera(pr)) or aplicar_revision_manual_por_monto_alto_en_reportado(
-        monto=monto0,
-        moneda_upper=mon0,
-        pr=pr,
+    from app.services.cobros.binance_aprobacion_automatica import (
+        binance_moneda_es_bolivares,
+        es_reportado_binance,
+    )
+
+    binance_bs = es_reportado_binance(pr) and binance_moneda_es_bolivares(pr)
+    if (
+        (not reportado_datos_cargables_a_cartera(pr))
+        or aplicar_revision_manual_por_monto_alto_en_reportado(
+            monto=monto0,
+            moneda_upper=mon0,
+            pr=pr,
+        )
+        or binance_bs
     ):
         try:
             pr.estado = "en_revision"
             pr.falla_validadores_manual = True
-            nota = (
-                "Datos del recibo incompletos o marcadores OCR "
-                "(institución/operación/monto/fecha); no se pudo cargar a cartera."
-            )
+            if binance_bs:
+                from app.services.cobros.binance_aprobacion_automatica import (
+                    OBS_BINANCE_MONEDA_BS,
+                )
+
+                nota = OBS_BINANCE_MONEDA_BS
+            else:
+                nota = (
+                    "Datos del recibo incompletos o marcadores OCR "
+                    "(institución/operación/monto/fecha); no se pudo cargar a cartera."
+                )
             prev_obs = (getattr(pr, "observacion", None) or "").strip()
             if nota[:40] not in prev_obs:
                 pr.observacion = (
