@@ -21,6 +21,7 @@ _SENSITIVE_KEY_LOWER = frozenset(
         "client_secret",
         "smtp_password",
         "imap_password",
+        "password_cifrado",
         "authorization",
         "otp",
         "codigo_otp",

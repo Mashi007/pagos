@@ -7,7 +7,7 @@ from typing import List
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
-from app.core.security import get_password_hash
+from app.core.usuario_password import asignar_password
 from app.core.user_utils import user_to_response
 from app.models.user import User
 from app.schemas.usuario_bulk import UserBulkItem, BulkImportResult
@@ -86,7 +86,7 @@ def procesar_importacion_usuarios(
             usuario = User(
                 email=email_lower,
                 cedula=cedula_clean,
-                password_hash=get_password_hash(item.password),
+                password_hash="",
                 nombre=item.nombre.strip(),
                 cargo=item.cargo.strip() if item.cargo else None,
                 rol=item.rol,
@@ -94,6 +94,7 @@ def procesar_importacion_usuarios(
                 created_at=now,
                 updated_at=now,
             )
+            asignar_password(usuario, item.password)
             
             db.add(usuario)
             db.flush()  # Para obtener el ID sin commitear aún

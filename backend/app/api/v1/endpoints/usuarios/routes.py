@@ -17,7 +17,8 @@ from sqlalchemy import func
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_admin
-from app.core.security import get_password_hash
+from app.core.it_master_access import is_it_master_email
+from app.core.usuario_password import asignar_password, leer_password_vigente
 from app.core.deps import invalidate_auth_user_cache
 from app.core.session_revocation import owner_for_user, revoke_all
 from app.core.user_utils import split_nombre_completo_para_api, user_to_response
@@ -186,6 +187,31 @@ def obtener_kpis_usuarios(
         },
     )
 
+@router.get("/{user_id}/clave-vigente", response_model=dict)
+def obtener_clave_vigente(
+    user_id: int,
+    db: Session = Depends(get_db),
+    admin: UserResponse = Depends(require_admin),
+):
+    """Devuelve la clave vigente. Solo itmaster@rapicreditca.com."""
+    if not is_it_master_email(admin.email):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo itmaster@rapicreditca.com puede ver la clave vigente.",
+        )
+    u = db.query(User).filter(User.id == user_id).first()
+    if not u:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuario no encontrado")
+    password = leer_password_vigente(u)
+    if not password:
+        return {
+            "disponible": False,
+            "password": None,
+            "mensaje": "La clave vigente no está guardada. Asigne una nueva contraseña para poder verla.",
+        }
+    return {"disponible": True, "password": password, "mensaje": None}
+
+
 @router.get("/{user_id}", response_model=UserResponse)
 def obtener_usuario(
     user_id: int,
@@ -225,7 +251,7 @@ def crear_usuario(
     u = User(
         email=email,
         cedula=email[:50],
-        password_hash=get_password_hash(body.password),
+        password_hash="",
         nombre=nombre_completo,
         cargo=body.cargo.strip() if body.cargo else None,
         rol=body.rol,
@@ -233,6 +259,7 @@ def crear_usuario(
         created_at=now,
         updated_at=now,
     )
+    asignar_password(u, body.password)
     db.add(u)
     db.commit()
     db.refresh(u)
@@ -297,7 +324,7 @@ def actualizar_usuario(
     if body.is_active is not None:
         u.is_active = body.is_active
     if body.password is not None and body.password.strip():
-        u.password_hash = get_password_hash(body.password)
+        asignar_password(u, body.password)
         revoke_all(db, owner_for_user(u))
     elif body.is_active is False:
         revoke_all(db, owner_for_user(u))

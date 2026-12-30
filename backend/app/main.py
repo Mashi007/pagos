@@ -484,6 +484,16 @@ def _startup_db_with_retry(engine, max_attempts: int = 10, delay_sec: float = 3.
                 )
 
             try:
+                from app.core.usuarios_schema_startup import ensure_usuarios_password_cifrado
+
+                ensure_usuarios_password_cifrado(engine)
+            except Exception as pwd_err:
+                logger.warning(
+                    "[DB Startup] usuarios.password_cifrado (revisar migracion): %s",
+                    pwd_err,
+                )
+
+            try:
                 from app.core.usuarios_borrado_schema import (
                     ensure_usuarios_borrado_schema,
                 )

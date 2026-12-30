@@ -14,6 +14,8 @@ import {
   RefreshCw,
   X,
   Save,
+  Eye,
+  Copy,
 } from 'lucide-react'
 
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
@@ -51,6 +53,8 @@ import { userService, User, UserCreate } from '../services/userService'
 
 import { useSimpleAuth } from '../store/simpleAuthStore'
 
+import { isItMasterEmail } from '../constants/staffEmails'
+
 import { clearAuthStorage } from '../utils/storage'
 
 import { toast } from 'sonner'
@@ -76,6 +80,16 @@ export function Usuarios() {
   const [showCreateForm, setShowCreateForm] = useState(false)
 
   const [editingUsuario, setEditingUsuario] = useState<User | null>(null)
+
+  const puedeVerClave = isItMasterEmail(currentUser?.email)
+
+  const [claveUsuario, setClaveUsuario] = useState<User | null>(null)
+
+  const [claveVigente, setClaveVigente] = useState<string | null>(null)
+
+  const [claveMensaje, setClaveMensaje] = useState<string | null>(null)
+
+  const [claveCargando, setClaveCargando] = useState(false)
 
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -227,6 +241,37 @@ export function Usuarios() {
 
       toast.error('Error al cambiar estado del usuario')
     }
+  }
+
+  const handleVerClave = async (usuario: User) => {
+    if (!puedeVerClave) return
+
+    setClaveUsuario(usuario)
+    setClaveVigente(null)
+    setClaveMensaje(null)
+    setClaveCargando(true)
+
+    try {
+      const res = await userService.obtenerClaveVigente(usuario.id)
+      if (res.disponible && res.password) {
+        setClaveVigente(res.password)
+      } else {
+        setClaveMensaje(
+          res.mensaje ||
+            'La clave vigente no está guardada. Asigne una nueva contraseña para poder verla.'
+        )
+      }
+    } catch (err) {
+      setClaveMensaje(getErrorMessage(err) || 'No se pudo consultar la clave.')
+    } finally {
+      setClaveCargando(false)
+    }
+  }
+
+  const handleCerrarClave = () => {
+    setClaveUsuario(null)
+    setClaveVigente(null)
+    setClaveMensaje(null)
   }
 
   const handleEdit = (usuario: User) => {
@@ -914,6 +959,17 @@ export function Usuarios() {
 
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end space-x-2">
+                        {puedeVerClave && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleVerClave(usuario)}
+                            title="Ver clave vigente"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                        )}
+
                         <Button
                           variant="ghost"
                           size="sm"
@@ -954,6 +1010,57 @@ export function Usuarios() {
           </Table>
         </CardContent>
       </Card>
+
+      {claveUsuario && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4"
+          onClick={handleCerrarClave}
+        >
+          <div
+            className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-xl font-bold">Clave vigente</h2>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleCerrarClave}
+                className="text-gray-500 hover:text-gray-700"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <p className="text-sm text-gray-600">{claveUsuario.email}</p>
+
+            {claveCargando ? (
+              <p className="mt-4 text-sm text-gray-500">Consultando clave...</p>
+            ) : claveVigente ? (
+              <div className="mt-4 flex items-center gap-2">
+                <Input value={claveVigente} readOnly className="font-mono" />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(claveVigente)
+                      toast.success('Clave copiada')
+                    } catch {
+                      toast.error('No se pudo copiar la clave')
+                    }
+                  }}
+                  title="Copiar clave"
+                >
+                  <Copy className="h-4 w-4" />
+                </Button>
+              </div>
+            ) : (
+              <p className="mt-4 text-sm text-amber-700">{claveMensaje}</p>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Modal de Crear/Editar Usuario */}
 
