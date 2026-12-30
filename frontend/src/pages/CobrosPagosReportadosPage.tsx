@@ -101,6 +101,7 @@ import {
   esDuplicadoEnCartera,
   esDuplicadoEntrePrestamosDistintos,
   esDuplicadoMismoPrestamo,
+  observacionEsDuplicadoMismoPrestamo,
   tituloTooltipObservacionDuplicado,
   tituloTooltipSerialDuplicado,
 } from '../components/cobros/DuplicadoPrestamosComparacion'
@@ -1574,6 +1575,10 @@ export default function CobrosPagosReportadosPage() {
       base = base.filter(row => !hiddenIds.has(row.id))
       if (!base.length) return base
     }
+
+    // Serial ya aplicado en el mismo préstamo: la restricción impide Visto u otra validación.
+    base = base.filter(row => !observacionEsDuplicadoMismoPrestamo(row.observacion))
+    if (!base.length) return base
 
     const normalizarCedula = (value: string) =>
       String(value ?? '')

@@ -29,6 +29,15 @@ export type PrestamoObjetivoMotivoSinAprobado =
 /** Etiqueta de observación / catálogo cuando el serial ya está en el mismo préstamo. */
 export const OBSERVACION_DUPLICADO_MISMO_PRESTAMO = 'DUPLICADO MISMO PRESTAMO'
 
+/** La cola no puede aplicar Visto ni otra validación sobre este detalle. */
+export function observacionEsDuplicadoMismoPrestamo(
+  observacion: string | null | undefined
+): boolean {
+  return String(observacion || '')
+    .toUpperCase()
+    .includes(OBSERVACION_DUPLICADO_MISMO_PRESTAMO)
+}
+
 export function mensajeDuplicadoMismoPrestamoCorto(
   prestamoId?: number | null,
   pagoId?: number | null
