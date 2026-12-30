@@ -28,8 +28,10 @@ from app.middleware.security_headers import (
     RequestIdMiddleware,
 )
 from app.core.deps import require_admin
+from app.middleware.max_body_size import MaxBodySizeMiddleware
 
 # Configurar logging con UTF-8 para tildes/caracteres en Render
+import hmac
 import sys
 import io
 _log_stream = io.TextIOWrapper(getattr(sys.stderr, "buffer", sys.stderr), encoding="utf-8", errors="replace")
@@ -268,6 +270,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 
 # Log de cada request (metodo, ruta, status, tiempo) para depuracion en Render
+app.add_middleware(MaxBodySizeMiddleware, max_bytes=settings.MAX_REQUEST_BODY_MB * 1024 * 1024)
 app.add_middleware(RequestLogMiddleware)
 
 # Request ID para correlación entre frontend/backend
@@ -1057,7 +1060,7 @@ async def run_migration_auditoria_fk(request: Request):
     if not secret:
         raise HTTPException(status_code=404, detail="Endpoint no configurado")
     header_secret = request.headers.get("X-Migration-Secret")
-    if header_secret != secret:
+    if not hmac.compare_digest((header_secret or "").encode(), secret.encode()):
         raise HTTPException(status_code=403, detail="Secreto invalido")
 
     try:
@@ -1073,7 +1076,7 @@ async def run_migration_auditoria_fk(request: Request):
         return {"success": True, "message": "Migracion auditoria FK completada. La aprobacion manual deberia funcionar."}
     except Exception as e:
         logger.exception("Migracion auditoria FK fallo: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="La migracion fallo. Revise los registros del servidor.")
 
 
 @app.get("/health/gemini")
