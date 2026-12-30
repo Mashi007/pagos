@@ -37,7 +37,7 @@ jobs:
           pip install pip-audit
           # Pillow: aviso sin version corregida publicada; revisar periodicamente.
           pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
       # Falla solo con criticos; quedan avisos altos sin correccion compatible.
