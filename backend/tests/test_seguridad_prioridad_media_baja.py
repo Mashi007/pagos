@@ -17,7 +17,6 @@ from starlette.requests import Request
 
 from app.main import app
 from app.api.v1.endpoints.auth import routes as auth_routes
-from app.api.v1.endpoints.cobros_publico import routes as cobros_routes
 from app.api.v1.endpoints.estado_cuenta_publico import routes as ec_routes
 from app.api.v1.endpoints.finiquito import routes as finiquito_routes
 from app.core import client_ip, cobros_public_rate_limit, crypto
@@ -26,7 +25,6 @@ from app.core.database import SessionLocal
 from app.core.deps import invalidate_auth_user_cache
 from app.core.security import create_access_token, decode_token, get_password_hash
 from app.models.cliente import Cliente
-from app.models.cobros_publico_codigo import CobrosPublicoCodigo
 from app.models.prestamo import Prestamo
 from app.models.user import User
 from app.schemas.usuario import UserCreate
@@ -255,38 +253,19 @@ def test_estado_cuenta_interno_exige_usuario_activo():
         db.close()
 
 
-def test_cobros_exige_otp(client, cedula_cliente, usuario, monkeypatch):
+def test_cobros_reporte_no_exige_codigo_correo(client, cedula_cliente, monkeypatch):
     monkeypatch.setattr(settings, "COBROS_PUBLICO_OTP_DISABLED", False)
-    enviados = []
-    monkeypatch.setattr(cobros_routes, "get_email_activo_servicio", lambda *_: True)
-    monkeypatch.setattr(cobros_routes, "send_email", lambda to, *a, **k: (enviados.append(to) or True, None))
     base = "/api/v1/cobros/public"
 
     r = client.get(f"{base}/validar-cedula", params={"cedula": cedula_cliente}).json()
-    assert r["ok"] is False and r["requiere_codigo"] is True
+    assert r["ok"] is True, r
+    assert r.get("requiere_codigo") is not True
 
     archivo = {"comprobante": ("c.png", b"no-es-imagen", "image/png")}
     datos = {"tipo_cedula": "V", "numero_cedula": cedula_cliente[1:]}
     r = client.post(f"{base}/digitalizar-comprobante", data=datos, files=archivo).json()
-    assert r["ok"] is False and "verificar" in r["error"]
-
-    r = client.post(f"{base}/solicitar-codigo-reporte", json={"cedula": cedula_cliente}).json()
-    assert r["ok"] is True, r
-    assert enviados == [["laura.media@example.com"]]
-    assert "***" in r["email_enmascarado"]
-
-    db = SessionLocal()
-    codigo = db.query(CobrosPublicoCodigo).filter_by(cedula_normalizada=cedula_cliente).one().codigo
-    db.close()
-    r = client.post(f"{base}/verificar-codigo-reporte", json={"cedula": cedula_cliente, "codigo": codigo}).json()
-    assert r["ok"] is True, r
-    token = r["access_token"]
-    r = client.get(f"{base}/validar-cedula", params={"cedula": cedula_cliente}, headers=_bearer(token)).json()
-    assert r["ok"] is True
-
-    for cabecera in (_bearer(token), _bearer(create_access_token(usuario[1]))):
-        r = client.post(f"{base}/digitalizar-comprobante", data=datos, files=archivo, headers=cabecera).json()
-        assert "verificar su correo" not in (r.get("error") or "")
+    assert "verificar su correo" not in (r.get("error") or "")
+    assert "código" not in (r.get("error") or "").lower()
 
 
 def test_cifrado_sin_encryption_key(monkeypatch):

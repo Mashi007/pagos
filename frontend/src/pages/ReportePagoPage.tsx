@@ -47,8 +47,6 @@ import { Calendar } from 'lucide-react'
 
 import {
   validarCedulaPublico,
-  solicitarCodigoReportePublico,
-  verificarCodigoReportePublico,
   digitalizarComprobantePublico,
   enviarReportePublico,
   enviarReporteInfopagos,
@@ -823,12 +821,6 @@ export default function ReportePagoPage({
 
   const [emailParaVerificacion, setEmailParaVerificacion] = useState('')
 
-  const [codigoSolicitado, setCodigoSolicitado] = useState(false)
-
-  const [codigoVerificacion, setCodigoVerificacion] = useState('')
-
-  const [tokenPublico, setTokenPublico] = useState('')
-
   const [institucion, setInstitucion] = useState('')
 
   const [institucionOtros, setInstitucionOtros] = useState('')
@@ -934,12 +926,6 @@ export default function ReportePagoPage({
 
     setEmailParaVerificacion('')
 
-    setCodigoSolicitado(false)
-
-    setCodigoVerificacion('')
-
-    setTokenPublico('')
-
     setInstitucion('')
 
     setInstitucionOtros('')
@@ -999,57 +985,6 @@ export default function ReportePagoPage({
     setStep(2)
   }
 
-  const solicitarCodigo = async (cedulaEnviar: string) => {
-    const res = await solicitarCodigoReportePublico({ cedula: cedulaEnviar })
-    if (!res.ok) {
-      showNotification(
-        'error',
-        res.error || 'No se pudo enviar el código de verificación.'
-      )
-      return
-    }
-    setCedula(cedulaEnviar)
-    setEmailParaVerificacion(res.email_enmascarado ?? '')
-    setCodigoVerificacion('')
-    setCodigoSolicitado(true)
-    showNotification(
-      'success',
-      res.mensaje || 'Enviamos un código de verificación a su correo.'
-    )
-  }
-
-  const handleReenviarCodigo = async () => {
-    setLoading(true)
-    try {
-      await solicitarCodigo(cedula)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleVerificarCodigo = async () => {
-    const codigo = codigoVerificacion.trim()
-    if (!/^\d{6}$/.test(codigo)) {
-      showNotification('error', 'Ingrese el código de 6 dígitos.')
-      return
-    }
-    setLoading(true)
-    try {
-      const res = await verificarCodigoReportePublico({ cedula, codigo })
-      if (!res.ok || !res.access_token) {
-        showNotification('error', res.error || 'Código inválido o expirado.')
-        return
-      }
-      dismissNotification()
-      setTokenPublico(res.access_token)
-      setCodigoSolicitado(false)
-      setCodigoVerificacion('')
-      continuarConCedula(cedula, res)
-    } finally {
-      setLoading(false)
-    }
-  }
-
   const handleValidarCedula = async () => {
     const v = normalizarCedulaParaProcesar(cedula)
 
@@ -1066,18 +1001,8 @@ export default function ReportePagoPage({
     try {
       const res = await validarCedulaPublico(
         cedulaEnviar,
-        isInfopagos
-          ? { origen: 'infopagos' }
-          : tokenPublico
-            ? { accessToken: tokenPublico }
-            : undefined
+        isInfopagos ? { origen: 'infopagos' } : undefined
       )
-
-      if (!res.ok && res.requiere_codigo && !isInfopagos) {
-        setTokenPublico('')
-        await solicitarCodigo(cedulaEnviar)
-        return
-      }
 
       if (!res.ok) {
         showNotification('error', res.error || 'Cédula no válida.')
@@ -1304,9 +1229,7 @@ export default function ReportePagoPage({
 
         setStep(8)
       } else {
-        const res = await enviarReportePublico(form, {
-          accessToken: tokenPublico,
-        })
+        const res = await enviarReportePublico(form)
 
         if (!res.ok) {
           showNotification('error', res.error || 'Error al enviar.')
@@ -1368,7 +1291,7 @@ export default function ReportePagoPage({
     try {
       const res = await digitalizarComprobantePublico(
         form,
-        isInfopagos ? { interno: true } : { accessToken: tokenPublico }
+        isInfopagos ? { interno: true } : undefined
       )
       if (res.ok && res.sugerencia) {
         const s = res.sugerencia
@@ -1793,96 +1716,39 @@ export default function ReportePagoPage({
                   1
                 </div>
                 <CardTitle className="m-0 text-lg sm:text-xl">
-                  {codigoSolicitado
-                    ? 'Código de verificación'
-                    : isInfopagos
-                      ? 'Cédula del deudor'
-                      : 'Tu cédula'}
+                  {isInfopagos ? 'Cédula del deudor' : 'Tu cédula'}
                 </CardTitle>
               </div>
               <p className="mt-2 text-sm text-slate-600">
-                {codigoSolicitado
-                  ? `Ingrese el código de 6 dígitos que enviamos a ${emailParaVerificacion || 'su correo registrado'}.`
-                  : 'Letra (V, E, G o J) y 6 a 11 dígitos. Puede escribir o pegar con puntos, comas o guiones; el sistema los ignora. Si solo pone números, se usa V.'}
+                Letra (V, E, G o J) y 6 a 11 dígitos. Puede escribir o pegar con
+                puntos, comas o guiones; el sistema los ignora. Si solo pone
+                números, se usa V.
               </p>
             </CardHeader>
 
             <CardContent className="space-y-4 px-5 sm:px-6">
-              {codigoSolicitado ? (
-                <>
-                  <Input
-                    className="min-h-[48px] touch-manipulation border-slate-200 bg-slate-50 text-center text-lg tracking-[0.4em]"
-                    placeholder="000000"
-                    aria-label="Código de verificación"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    value={codigoVerificacion}
-                    onChange={e =>
-                      setCodigoVerificacion(
-                        e.target.value.replace(/\D/g, '').slice(0, 6)
-                      )
-                    }
-                    onKeyDown={e =>
-                      e.key === 'Enter' && handleVerificarCodigo()
-                    }
-                    maxLength={6}
-                    autoFocus
-                  />
-                  <Button
-                    className="min-h-[48px] w-full touch-manipulation bg-slate-900 font-semibold text-white hover:bg-slate-800"
-                    onClick={handleVerificarCodigo}
-                    disabled={loading}
-                  >
-                    {loading ? 'Verificando...' : 'Verificar código'}
-                  </Button>
-                  <div className="flex items-center justify-between text-sm">
-                    <button
-                      type="button"
-                      className="text-slate-600 underline"
-                      disabled={loading}
-                      onClick={() => {
-                        setCodigoSolicitado(false)
-                        setCodigoVerificacion('')
-                      }}
-                    >
-                      Cambiar cédula
-                    </button>
-                    <button
-                      type="button"
-                      className="text-slate-900 underline"
-                      disabled={loading}
-                      onClick={handleReenviarCodigo}
-                    >
-                      Reenviar código
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <Input
-                    className="min-h-[48px] touch-manipulation border-slate-200 bg-slate-50"
-                    placeholder="Ej: V-16.578.561, 16.578.561 o V16578561"
-                    value={cedula}
-                    onChange={e =>
-                      setCedula(extraerCaracteresCedulaPublica(e.target.value))
-                    }
-                    onKeyDown={e => e.key === 'Enter' && handleValidarCedula()}
-                    maxLength={28}
-                  />
-    
-                  <Button
-                    className="min-h-[48px] w-full touch-manipulation bg-slate-900 font-semibold text-white hover:bg-slate-800"
-                    onClick={handleValidarCedula}
-                    disabled={loading}
-                  >
-                    {loading ? 'Verificando...' : 'Continuar'}
-                  </Button>
-    
-                  <p className="text-center text-xs text-slate-500">
-                    Presiona Enter o haz clic en continuar
-                  </p>
-                </>
-              )}
+              <Input
+                className="min-h-[48px] touch-manipulation border-slate-200 bg-slate-50"
+                placeholder="Ej: V-16.578.561, 16.578.561 o V16578561"
+                value={cedula}
+                onChange={e =>
+                  setCedula(extraerCaracteresCedulaPublica(e.target.value))
+                }
+                onKeyDown={e => e.key === 'Enter' && handleValidarCedula()}
+                maxLength={28}
+              />
+
+              <Button
+                className="min-h-[48px] w-full touch-manipulation bg-slate-900 font-semibold text-white hover:bg-slate-800"
+                onClick={handleValidarCedula}
+                disabled={loading}
+              >
+                {loading ? 'Verificando...' : 'Continuar'}
+              </Button>
+
+              <p className="text-center text-xs text-slate-500">
+                Presiona Enter o haz clic en continuar
+              </p>
             </CardContent>
           </Card>
         </div>

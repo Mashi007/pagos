@@ -399,12 +399,11 @@ class Settings(BaseSettings):
     ADMIN_PASSWORD: Optional[str] = Field(None, description="Contraseña del usuario admin para login")
     # Secreto para ejecutar migración auditoria FK (POST /admin/run-migration-auditoria-fk con header X-Migration-Secret)
     MIGRATION_AUDITORIA_SECRET: Optional[str] = Field(None, description="Secreto para ejecutar migración auditoria FK (una sola vez)")
-    # False = exige JWT cobros_public (OTP por correo) en validar-cedula y enviar-reporte publicos.
+    # El reporte de pago público ya no exige código por correo. El flag queda por compatibilidad.
     COBROS_PUBLICO_OTP_DISABLED: bool = Field(
-        default=False,
+        default=True,
         description=(
-            "Por defecto False: reporte de pago rapicredit-cobros exige OTP por correo. "
-            "Poner True para desactivar el OTP en cobros publico."
+            "Compatibilidad. El reporte de pago rapicredit-cobros no exige OTP por correo."
         ),
     )
     COBROS_LIMBO_STARTUP_MAX_LOOPS: int = Field(
