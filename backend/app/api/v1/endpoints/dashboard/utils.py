@@ -88,15 +88,33 @@ def menu_grafico_cache_set(key: str, data: Any) -> None:
         _CACHE_MENU_GRAFICOS[key] = {"data": data, "refreshed_at": datetime.now()}
 
 
-def menu_grafico_cached(endpoint: str, compute, **params: Any) -> Any:
+def menu_grafico_cache_clear() -> int:
+    """Vacía todos los snapshots del menú. Devuelve cuántas entradas había."""
+    with _lock:
+        n = len(_CACHE_MENU_GRAFICOS)
+        _CACHE_MENU_GRAFICOS.clear()
+        return n
+
+
+def opciones_filtros_cache_clear() -> None:
+    """Invalida opciones de filtros (analistas/concesionarios/modelos)."""
+    with _lock:
+        _CACHE_OPCIONES_FILTROS["data"] = None
+        _CACHE_OPCIONES_FILTROS["refreshed_at"] = None
+
+
+def menu_grafico_cached(
+    endpoint: str, compute, *, fresh: bool = False, **params: Any
+) -> Any:
     """
-    Sirve gráfico del menú desde caché estática (TTL 10 min).
-    Solo recalcula si no hay snapshot o expiró.
+    Sirve gráfico del menú desde caché estática (TTL 30 min).
+    Solo recalcula si no hay snapshot, expiró, o ``fresh=True`` (Actualizar manual).
     """
     key = menu_grafico_cache_key(endpoint, **params)
-    hit = menu_grafico_cache_get(key)
-    if hit is not None:
-        return hit
+    if not fresh:
+        hit = menu_grafico_cache_get(key)
+        if hit is not None:
+            return hit
     data = compute()
     menu_grafico_cache_set(key, data)
     return data

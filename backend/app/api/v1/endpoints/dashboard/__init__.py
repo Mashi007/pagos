@@ -32,8 +32,10 @@ from .utils import (
     _DASHBOARD_MENU_CACHE_REFRESH_SEC,
     _fechas_iso_desde_periodo_dashboard,
     _lock,
+    menu_grafico_cache_clear,
     menu_grafico_cache_key,
     menu_grafico_cache_set,
+    opciones_filtros_cache_clear,
 )
 
 logger = logging.getLogger(__name__)
@@ -45,6 +47,34 @@ router.include_router(kpis.router, tags=["dashboard-kpis"])
 router.include_router(graficos.router, tags=["dashboard-graficos"])
 router.include_router(pagos_inicial.router, tags=["dashboard-pagos-inicial"])
 router.include_router(financiamiento_inicial.router, tags=["dashboard-financiamiento-inicial"])
+
+
+@router.post(
+    "/menu/refresh",
+    summary="Invalida caché del menú (botón Actualizar): todos los gráficos recalculan en el siguiente GET.",
+)
+def post_dashboard_menu_refresh():
+    """
+    Limpia snapshots en memoria del dashboard/menu y del análisis universo
+    usado por los gráficos de deuda/atraso. No recalcula aquí: el frontend
+    hace refetch de cada query y cada GET vuelve a calcular fresco.
+    """
+    n_menu = menu_grafico_cache_clear()
+    opciones_filtros_cache_clear()
+    with _lock:
+        _DASHBOARD_ADMIN_CACHE["data"] = None
+        _DASHBOARD_ADMIN_CACHE["refreshed_at"] = None
+    universo_svc.invalidate_universo_analisis_cache()
+    logger.info(
+        "[DASHBOARD_MENU] refresh manual: menu_entries_cleared=%s opciones+universo OK",
+        n_menu,
+    )
+    return {
+        "ok": True,
+        "menu_entries_cleared": n_menu,
+        "universo_analisis_cleared": True,
+        "opciones_filtros_cleared": True,
+    }
 
 
 def _refresh_dashboard_admin_cache() -> None:
