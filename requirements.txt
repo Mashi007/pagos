@@ -12,7 +12,7 @@
 # ============================================
 # ✅ ACTUALIZADO 2025-01-27: fastapi 0.128.0 incluye starlette>=0.49.1 (corrige CVE-2025-54121, CVE-2025-62727)
 # FastAPI 0.128.0 requiere starlette<0.51.0,>=0.40.0 - starlette 0.50.0 instalado automáticamente
-fastapi>=0.128.0
+fastapi>=0.169.0
 uvicorn[standard]==0.38.0
 python-multipart>=0.0.18
 python-dotenv==1.2.2
