@@ -14,7 +14,9 @@ class RegistroCambios(Base):
     __tablename__ = "registro_cambios"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False, index=True)
+    usuario_id = Column(
+        Integer, ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     usuario_email = Column(String(255), nullable=True)
     modulo = Column(String(100), nullable=False, index=True)
     tipo_cambio = Column(String(50), nullable=False, index=True)  # CREAR, ACTUALIZAR, ELIMINAR, etc.

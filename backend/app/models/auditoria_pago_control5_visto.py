@@ -14,7 +14,7 @@ class AuditoriaPagoControl5Visto(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     pago_id = Column(Integer, ForeignKey("pagos.id", ondelete="CASCADE"), nullable=False, index=True)
     prestamo_id = Column(Integer, ForeignKey("prestamos.id", ondelete="SET NULL"), nullable=True, index=True)
-    usuario_id = Column(Integer, ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=False)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True)
     creado_en = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     numero_documento_anterior = Column(String(100), nullable=True)
     numero_documento_nuevo = Column(String(100), nullable=False)

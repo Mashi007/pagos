@@ -11,6 +11,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
@@ -21,6 +22,10 @@ from app.core.usuario_password import asignar_password, leer_password_vigente
 from app.core.deps import invalidate_auth_user_cache
 from app.core.session_revocation import owner_for_user, revoke_all
 from app.core.user_utils import split_nombre_completo_para_api, user_to_response
+from app.core.usuarios_borrado_schema import (
+    ensure_usuarios_borrado_schema,
+    liberar_referencias_usuario,
+)
 from app.models.user import User
 from app.schemas.auth import UserResponse
 from app.schemas.usuario import UserCreate, UserUpdate
@@ -346,15 +351,41 @@ def eliminar_usuario(
     admin: UserResponse = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
-    """Desactiva el usuario (soft delete). Solo administradores. No borra el registro."""
+    """Elimina el usuario de forma permanente. Solo administradores."""
     u = db.query(User).filter(User.id == user_id).first()
     if not u:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuario no encontrado")
-    u.is_active = False
-    u.updated_at = datetime.utcnow()
+    if admin.id == u.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No puede eliminar su propia cuenta",
+        )
+    if (u.rol or "").strip().lower() == "admin" and u.is_active:
+        otros_admins = (
+            db.query(User)
+            .filter(User.rol == "admin", User.is_active == True, User.id != u.id)
+            .count()
+        )
+        if otros_admins == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No puede eliminar el ultimo administrador activo",
+            )
+
+    email = u.email
+    ensure_usuarios_borrado_schema(db.get_bind())
     revoke_all(db, owner_for_user(u))
-    db.commit()
-    invalidate_auth_user_cache(u.email)
+    liberar_referencias_usuario(db, u.id)
+    try:
+        db.delete(u)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No se pudo eliminar el usuario porque tiene registros asociados",
+        )
+    invalidate_auth_user_cache(email)
     return None
 
 

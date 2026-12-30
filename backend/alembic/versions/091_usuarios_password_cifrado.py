@@ -1,13 +1,13 @@
 """Copia cifrada de la clave vigente, consultable solo por itmaster.
 
-Revision ID: 090_usuarios_password_cifrado
-Revises: 089_auditoria_ocultar_secretos
+Revision ID: 091_usuarios_password_cifrado
+Revises: 090_usuarios_borrado_referencias
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = "090_usuarios_password_cifrado"
-down_revision = "089_auditoria_ocultar_secretos"
+revision = "091_usuarios_password_cifrado"
+down_revision = "090_usuarios_borrado_referencias"
 branch_labels = None
 depends_on = None
 
