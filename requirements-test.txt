@@ -16,7 +16,7 @@ psycopg2-binary>=2.9.0
 black>=23.0.0
 flake8>=6.0.0
 isort>=5.12.0
-mypy>=1.0.0
+mypy>=2.5.0
 
 # Performance testing
 pytest-benchmark>=4.0.0
