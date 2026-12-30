@@ -33,7 +33,8 @@ class UserResponse(BaseModel):
 
 class LoginResponse(BaseModel):
     access_token: str
-    refresh_token: str
+    # Solo viaja en la cookie HttpOnly; no se serializa en la respuesta.
+    refresh_token: str = Field(exclude=True)
     token_type: str = "bearer"
     expires_in: Optional[int] = None
     user: UserResponse
@@ -57,7 +58,8 @@ class LoginResendRequest(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str
+    # Transicion: sesiones abiertas antes de la cookie envian el token en el cuerpo.
+    refresh_token: Optional[str] = None
 
 
 class LogoutRequest(BaseModel):

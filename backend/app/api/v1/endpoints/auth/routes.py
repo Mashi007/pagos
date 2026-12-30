@@ -8,7 +8,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Optional, Union
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -109,7 +109,22 @@ def _issue_tokens(
     return access, refresh_tok
 
 
-def _completar_login(db: Session, user: UserResponse, owner: str, remember: bool, u: Optional[User]) -> LoginResponse:
+REFRESH_COOKIE = "rc_refresh"
+REFRESH_COOKIE_PATH = "/api/v1/auth"
+
+
+def _set_refresh_cookie(response: Response, token: str, remember: bool) -> None:
+    """Refresh token fuera del alcance de JavaScript. Sin 'Recordarme' es cookie de sesion."""
+    max_age = settings.REMEMBER_ME_REFRESH_TOKEN_EXPIRE_DAYS * 86400 if remember else None
+    response.set_cookie(
+        REFRESH_COOKIE, token, max_age=max_age, path=REFRESH_COOKIE_PATH,
+        httponly=True, secure=True, samesite="strict",
+    )
+
+
+def _completar_login(
+    db: Session, user: UserResponse, owner: str, remember: bool, u: Optional[User], response: Response
+) -> LoginResponse:
     staff_session_schedule.assert_puede_ingresar(user.rol)
     if u is not None:
         u.last_login = datetime.utcnow()
@@ -118,6 +133,7 @@ def _completar_login(db: Session, user: UserResponse, owner: str, remember: bool
         user = user_to_response(u)
     cierre = staff_session_schedule.proximo_cierre() if staff_session_schedule.activo() else None
     access_token, refresh_token = _issue_tokens(db, user.email, owner, remember, cierre=cierre)
+    _set_refresh_cookie(response, refresh_token, remember)
     return LoginResponse(
         access_token=access_token,
         refresh_token=refresh_token,
@@ -137,11 +153,11 @@ def _respuesta_desafio(desafio: str, email: str) -> LoginChallengeResponse:
 
 
 def _tras_credenciales(
-    db: Session, user: UserResponse, owner: str, remember: bool, u: Optional[User]
+    db: Session, user: UserResponse, owner: str, remember: bool, u: Optional[User], response: Response
 ) -> Union[LoginResponse, LoginChallengeResponse]:
     staff_session_schedule.assert_puede_ingresar(user.rol)
     if not settings.AUTH_2FA_EMAIL_ENABLED:
-        return _completar_login(db, user, owner, remember, u)
+        return _completar_login(db, user, owner, remember, u, response)
     version = load_state(db, owner).version
     desafio = staff_login_code.crear_desafio(db, owner, user.email, version, remember)
     return _respuesta_desafio(desafio, user.email)
@@ -194,7 +210,7 @@ def _check_login_rate_limit(ip: str) -> None:
 
 
 @router.post("/login", response_model=Union[LoginResponse, LoginChallengeResponse])
-def login(credentials: LoginRequest, request: Request, db: Session = Depends(get_db)):
+def login(credentials: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     """Login con email y contraseña. Primero busca usuario en BD; si no existe, usa admin desde env."""
     client_ip = _get_client_ip(request)
     _check_login_rate_limit(client_ip)
@@ -212,7 +228,7 @@ def login(credentials: LoginRequest, request: Request, db: Session = Depends(get
             raise _login_failed(email)
         _LOGIN_ATTEMPTS[client_ip] = []
         _LOGIN_FAILURES_BY_EMAIL.pop(email, None)
-        return _tras_credenciales(db, user_to_response(u), owner_for_user(u), remember, u)
+        return _tras_credenciales(db, user_to_response(u), owner_for_user(u), remember, u, response)
 
     # 2) Fallback: admin desde env
     if not settings.ADMIN_EMAIL or not settings.ADMIN_PASSWORD:
@@ -226,11 +242,11 @@ def login(credentials: LoginRequest, request: Request, db: Session = Depends(get
         raise _login_failed(email)
     _LOGIN_ATTEMPTS[client_ip] = []
     _LOGIN_FAILURES_BY_EMAIL.pop(email, None)
-    return _tras_credenciales(db, _fake_user(settings.ADMIN_EMAIL), ENV_ADMIN_OWNER, remember, None)
+    return _tras_credenciales(db, _fake_user(settings.ADMIN_EMAIL), ENV_ADMIN_OWNER, remember, None, response)
 
 
 @router.post("/login/verificar", response_model=LoginResponse)
-def verificar_codigo_login(body: LoginVerifyRequest, request: Request, db: Session = Depends(get_db)):
+def verificar_codigo_login(body: LoginVerifyRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     """Segundo paso del login: valida el código enviado por correo y abre la sesión."""
     email = staff_login_code.email_de_desafio(db, body.desafio)
     if email:
@@ -253,7 +269,7 @@ def verificar_codigo_login(body: LoginVerifyRequest, request: Request, db: Sessi
     else:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Usuario no encontrado o inactivo")
     _LOGIN_FAILURES_BY_EMAIL.pop(email, None)
-    return _completar_login(db, user, owner, datos["rm"], u)
+    return _completar_login(db, user, owner, datos["rm"], u, response)
 
 
 @router.post("/login/reenviar", response_model=LoginChallengeResponse)
@@ -269,14 +285,18 @@ def reenviar_codigo_login(body: LoginResendRequest, request: Request, db: Sessio
 
 @router.post("/logout")
 def logout(
+    request: Request,
+    response: Response,
     body: Optional[LogoutRequest] = Body(None),
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: Session = Depends(get_db),
 ):
     """Cierre de sesión: revoca los tokens de la sesión actual."""
     payload = None
-    if body and body.refresh_token:
-        candidate = decode_token(body.refresh_token)
+    cookie_token = request.cookies.get(REFRESH_COOKIE) or (body.refresh_token if body else None)
+    response.delete_cookie(REFRESH_COOKIE, path=REFRESH_COOKIE_PATH, secure=True, httponly=True, samesite="strict")
+    if cookie_token:
+        candidate = decode_token(cookie_token)
         if candidate and candidate.get("type") == "refresh":
             payload = candidate
     if payload is None and credentials and credentials.credentials:
@@ -296,9 +316,15 @@ def logout(
 
 
 @router.post("/refresh")
-def refresh(body: RefreshRequest, db: Session = Depends(get_db)):
-    """Obtener nuevo access_token desde refresh_token."""
-    payload = decode_token(body.refresh_token)
+def refresh(
+    request: Request,
+    response: Response,
+    body: Optional[RefreshRequest] = Body(None),
+    db: Session = Depends(get_db),
+):
+    """Obtener nuevo access_token desde la cookie de refresco."""
+    token = request.cookies.get(REFRESH_COOKIE) or (body.refresh_token if body else None)
+    payload = decode_token(token) if token else None
     if not payload or payload.get("type") != "refresh":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -332,9 +358,9 @@ def refresh(body: RefreshRequest, db: Session = Depends(get_db)):
     access_token, new_refresh = _issue_tokens(
         db, user.email, owner, bool(payload.get("rm")), payload.get("sid"), cierre=cierre
     )
+    _set_refresh_cookie(response, new_refresh, bool(payload.get("rm")))
     return {
         "access_token": access_token,
-        "refresh_token": new_refresh,
         "token_type": "bearer",
         "expires_in": _access_seconds(cierre),
         "user": user,

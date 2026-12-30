@@ -8,6 +8,7 @@ Sincronización de la hoja CONCILIACIÓN (Google Sheets) → BD.
 Por defecto solo se importan columnas A:S (variable CONCILIACION_SHEET_COLUMNS_RANGE).
 Cada sync exitoso también rellena la tabla drive (columnas col_a..col_s).
 """
+import hmac
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -58,7 +59,7 @@ def _require_sync_secret(x_secret: Optional[str]) -> None:
             detail="CONCILIACION_SHEET_SYNC_SECRET no configurado en el servidor.",
         )
     got = (x_secret or "").strip()
-    if got != expected:
+    if not hmac.compare_digest(got.encode(), expected.encode()):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Secreto inválido.")
 
 
@@ -78,7 +79,7 @@ def post_sync_conciliacion_sheet(
         logger.exception("post_sync_conciliacion_sheet: %s", e)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(e)[:500] if e else "Error al sincronizar",
+            detail="Error al sincronizar. Revise los registros del servidor.",
         ) from e
 
 
@@ -105,7 +106,7 @@ def post_sync_conciliacion_sheet_now(
         logger.exception("post_sync_conciliacion_sheet_now: %s", e)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(e)[:500] if e else "Error al sincronizar",
+            detail="Error al sincronizar. Revise los registros del servidor.",
         ) from e
 
 

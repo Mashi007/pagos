@@ -219,7 +219,7 @@ def _sesion(client, buzon, email, clave):
     desafio = _login(client, email, clave).json()["desafio"]
     r = _verificar(client, desafio, buzon[-1][1])
     assert r.status_code == 200, r.text
-    return r.json()
+    return {**r.json(), "refresh_token": r.cookies["rc_refresh"]}
 
 
 def test_cierre_a_las_22(client, crear_usuario, buzon, reloj):

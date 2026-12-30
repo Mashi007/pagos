@@ -16,12 +16,11 @@ export const authService = {
         email,
         password,
       })
-      const { access_token, refresh_token, user } = response.data
+      const { access_token, user } = response.data
 
       safeSetItem('access_token', access_token)
-      safeSetItem('refresh_token', refresh_token)
 
-      return { user, access_token, refresh_token }
+      return { user, access_token }
     } catch (error) {
       throw new Error(handleApiError(error))
     }
