@@ -199,17 +199,17 @@ export default defineConfig({
             // Si caen en `vendor` (p. ej. junto a exceljs), en producción puede fallar:
             // "can't access property 'memo' of undefined" (React aún no enlazado entre chunks).
             if (id.includes('react-hot-toast') || /[/\\]sonner[/\\]/.test(id)) {
-              return 'react-core'
+              return 'vendor'
             }
 
             // Dependencias internas de react-dom / react 18: si quedan en `vendor` rompen el enlace
             // entre chunks (p. ej. "can't access property 'Children', … is undefined").
             if (/[/\\]scheduler[/\\]/.test(id) || id.includes('use-sync-external-store')) {
-              return 'react-core'
+              return 'vendor'
             }
 
             if (id.includes('react-is')) {
-              return 'react-core'
+              return 'vendor'
             }
 
             // Paquetes `react-*` / hooks que NO pasan por la ruta `.../react/...` del paquete core
@@ -222,13 +222,13 @@ export default defineConfig({
               id.includes('use-sidecar') ||
               id.includes('use-callback-ref')
             ) {
-              return 'react-core'
+              return 'vendor'
             }
 
             // recharts → react-smooth: clases con React.PureComponent en el tope del módulo.
             // Si react-smooth cae en `vendor` (chunk compartido), en prod: "PureComponent of undefined".
             if (id.includes('react-smooth')) {
-              return 'react-core'
+              return 'vendor'
             }
 
             // React core - chunk separado (se carga primero por dependencia del entry)
@@ -239,7 +239,7 @@ export default defineConfig({
                 !id.includes('react-hook-form') &&
                 !id.includes('@tanstack/react-query') &&
                 !id.includes('react-hot-toast')) {
-              return 'react-core'
+              return 'vendor'
             }
 
             // React Router
@@ -284,7 +284,7 @@ export default defineConfig({
 
             // Radix UI components - estos dependen de React, asÃÂÃÂ­ que deben cargarse despuÃÂÃÂ©s
             if (id.includes('@radix-ui')) {
-              return 'radix-ui'
+              return 'vendor'
             }
 
             // Otras dependencias comunes
@@ -307,6 +307,10 @@ export default defineConfig({
         },
       },
       onwarn(warning, warn) {
+        // Un ciclo entre chunks compila pero deja la app en blanco al arrancar.
+        if (warning.message?.includes('Circular chunk')) {
+          throw new Error(warning.message)
+        }
         // Suprimir warnings de CSS relacionados con propiedades problemÃÂÃÂ¡ticas ya corregidas
         if (warning.message && (
           warning.message.includes('webkit-text-size-adjust') ||
