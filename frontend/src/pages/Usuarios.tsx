@@ -139,7 +139,7 @@ export function Usuarios() {
 
       logger.debug('Actualizando usuarios', { endpoint: '/api/v1/usuarios' })
 
-      const response = await userService.listarUsuarios(1, 100)
+      const response = await userService.listarUsuarios(1, 100, true)
 
       logger.debug('Respuesta API recibida', {
         total: response.total,
@@ -148,7 +148,7 @@ export function Usuarios() {
       })
 
       if (response.items && Array.isArray(response.items)) {
-        setUsuarios(response.items)
+        setUsuarios(response.items.filter(usuario => usuario.is_active))
 
         logger.debug('Usuarios cargados exitosamente', {
           count: response.items.length,
@@ -176,8 +176,8 @@ export function Usuarios() {
       // Confirmar eliminación permanente
 
       const confirmar = window.confirm(
-        'âš ï¸ ¿Estás seguro de que quieres ELIMINAR PERMANENTEMENTE este usuario?\n\n' +
-          'Esta acción NO se puede deshacer y el usuario será borrado completamente de la base de datos.'
+        '¿Está seguro de que quiere eliminar este usuario?\n\n' +
+          'Esta acción no se puede deshacer y el usuario desaparecerá de la lista.'
       )
 
       if (!confirmar) {
@@ -186,18 +186,20 @@ export function Usuarios() {
 
       await userService.eliminarUsuario(id)
 
+      setUsuarios(prev => prev.filter(usuario => usuario.id !== id))
+
       logger.userAction('eliminar_usuario', { userId: id })
 
-      toast.success('âœ… Usuario eliminado PERMANENTEMENTE de la base de datos')
+      toast.success('Usuario eliminado')
 
-      cargarUsuarios() // Recargar lista
+      await cargarUsuarios()
     } catch (err) {
       logger.apiError(`/api/v1/usuarios/${id}`, err, {
         action: 'eliminarUsuario',
         userId: id,
       })
 
-      toast.error('âŒ Error al eliminar usuario permanentemente')
+      toast.error(getErrorDetail(err) || 'Error al eliminar usuario')
     }
   }
 

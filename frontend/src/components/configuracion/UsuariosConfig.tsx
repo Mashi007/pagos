@@ -57,9 +57,7 @@ export default function UsuariosConfig() {
 
   const [viewingUser, setViewingUser] = useState<User | null>(null)
 
-  const [filterActive, setFilterActive] = useState<boolean | undefined>(
-    undefined
-  )
+  const [filterActive, setFilterActive] = useState<boolean | undefined>(true)
 
   // Función para validar email con el sistema
 
@@ -320,6 +318,8 @@ export default function UsuariosConfig() {
 
     try {
       await userService.eliminarUsuario(usuario.id)
+
+      setUsuarios(prev => prev.filter(item => item.id !== usuario.id))
 
       toast.success('Usuario eliminado exitosamente')
 

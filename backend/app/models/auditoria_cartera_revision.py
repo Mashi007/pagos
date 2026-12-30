@@ -16,7 +16,9 @@ class AuditoriaCarteraRevision(Base):
     prestamo_id = Column(Integer, ForeignKey("prestamos.id"), nullable=False, index=True)
     codigo_control = Column(String(80), nullable=False)
     tipo = Column(String(30), nullable=False, server_default="MARCAR_OK")
-    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False, index=True)
+    usuario_id = Column(
+        Integer, ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     nota = Column(Text, nullable=True)
     payload_snapshot = Column(JSONB, nullable=True)
     creado_en = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
