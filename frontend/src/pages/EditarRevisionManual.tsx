@@ -106,6 +106,7 @@ import {
 import type { ConciliarCarteraRevisionResponse } from '../services/revisionManualService'
 
 import { prestamoService } from '../services/prestamoService'
+import { textoMontoPagoRegistrado } from '../utils/montoPagoRegistrado'
 
 import {
   invalidateListasNotificacionesMora,
@@ -1171,7 +1172,7 @@ export function EditarRevisionManual() {
       : `#${pago.id}`
     if (
       !window.confirm(
-        `Eliminar el pago ${doc} por $${Number(pago.monto_pagado || 0).toFixed(2)} USD? Esta acción no se puede deshacer.`
+        `Eliminar el pago ${doc} por ${textoMontoPagoRegistrado(pago)}? Esta acción no se puede deshacer.`
       )
     ) {
       return
