@@ -41,7 +41,7 @@ import {
   type ReciboCuotaItem,
 } from '../services/estadoCuentaService'
 
-import { PUBLIC_FLOW_SESSION_KEY } from '../config/env'
+import { env, PUBLIC_FLOW_SESSION_KEY } from '../config/env'
 
 import { Button } from '../components/ui/button'
 
@@ -255,13 +255,20 @@ function esComprobantePublico(url: string): boolean {
   }
 }
 
+function urlComprobanteMismoOrigen(url: string): string {
+  const { search } = new URL(url)
+  return `${env.API_URL || ''}/api/v1/estado-cuenta/public/comprobante-imagen${search}`
+}
+
 async function blobComprobanteConToken(
   url: string,
   token: string | null
 ): Promise<string> {
   const t = (token || '').trim()
   if (!t || !esComprobantePublico(url)) return url
-  const res = await fetch(url, {
+  // La API devuelve la URL directa del backend. Pedirla así dispara la recarga
+  // de pagos-bootstrap.js, por eso se usa la misma ruta por el proxy propio.
+  const res = await fetch(urlComprobanteMismoOrigen(url), {
     headers: { Authorization: `Bearer ${t}` },
     credentials: 'same-origin',
   })
