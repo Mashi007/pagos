@@ -358,14 +358,21 @@
     return rawUrl.toLowerCase().indexOf('https://pagos-f2qf.onrender.com/') === 0
   }
 
-  function maybeRecoverCrossOriginApi(targetUrl) {
-    if (!isRapiCreditHost()) return
-    if (!isCrossApiFallbackUrl(targetUrl)) return
-    originalWarn.call(
-      console,
-      '[bootstrap] Detectada API cross-origin (pagos-f2qf) desde rapicredit. Recargando para recuperar configuraci?n same-origin.'
-    )
-    reloadPage()
+  /**
+   * El estado de cuenta recibe enlaces absolutos al host del API.
+   * Recargar no corrige esas URLs: el avance se restaura y la página parpadea.
+   * Se reescriben a /api del mismo origen para que pasen por el proxy.
+   */
+  function sameOriginApiUrl(rawUrl) {
+    if (!isRapiCreditHost()) return rawUrl
+    if (!isCrossApiFallbackUrl(rawUrl)) return rawUrl
+    try {
+      var parsed = new URL(rawUrl)
+      if (parsed.pathname.indexOf('/api/') !== 0) return rawUrl
+      return parsed.pathname + parsed.search + parsed.hash
+    } catch (e) {
+      return rawUrl
+    }
   }
 
   ;(function patchFetchForCrossOriginRecovery() {
@@ -378,7 +385,15 @@
       } else if (input && typeof input.url === 'string') {
         url = input.url
       }
-      maybeRecoverCrossOriginApi(url)
+      var rewritten = sameOriginApiUrl(url)
+      if (rewritten !== url) {
+        if (typeof input === 'string') {
+          return originalFetch(rewritten, init)
+        }
+        if (typeof Request !== 'undefined' && input instanceof Request) {
+          return originalFetch(new Request(rewritten, input), init)
+        }
+      }
       return originalFetch(input, init)
     }
   })()
@@ -388,10 +403,11 @@
     var xhrProto = window.XMLHttpRequest.prototype
     var originalOpen = xhrProto.open
     xhrProto.open = function (method, url) {
+      var args = Array.prototype.slice.call(arguments)
       if (typeof url === 'string') {
-        maybeRecoverCrossOriginApi(url)
+        args[1] = sameOriginApiUrl(url)
       }
-      return originalOpen.apply(this, arguments)
+      return originalOpen.apply(this, args)
     }
   })()
 

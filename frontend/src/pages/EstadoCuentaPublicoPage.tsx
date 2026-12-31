@@ -54,6 +54,7 @@ import {
   normalizarCedulaParaProcesar,
 } from '../utils/cedulaConsultaPublica'
 import { borrarAvance, guardarAvance, leerAvance } from '../utils/avancePublico'
+import { urlApiPublicaMismoOrigen } from '../utils/urlApiPublicaMismoOrigen'
 
 const AVANCE_KEY = 'rapicredit_avance_estado_cuenta'
 
@@ -235,7 +236,7 @@ function base64ToBlobUrl(b64: string): string {
 /** Si la URL parece imagen directa (no Drive), se puede intentar miniatura en la página. */
 function comprobantePuedeMostrarMiniatura(url: string): boolean {
   try {
-    const u = new URL(url)
+    const u = new URL(urlApiPublicaMismoOrigen(url), window.location.origin)
     if (/drive\.google\.com$/i.test(u.hostname)) return false
     if (u.pathname.includes('/estado-cuenta/public/comprobante-imagen'))
       return true
@@ -247,9 +248,10 @@ function comprobantePuedeMostrarMiniatura(url: string): boolean {
 
 function esComprobantePublico(url: string): boolean {
   try {
-    return new URL(url).pathname.includes(
-      '/estado-cuenta/public/comprobante-imagen'
-    )
+    return new URL(
+      urlApiPublicaMismoOrigen(url),
+      window.location.origin
+    ).pathname.includes('/estado-cuenta/public/comprobante-imagen')
   } catch {
     return false
   }
@@ -260,8 +262,9 @@ async function blobComprobanteConToken(
   token: string | null
 ): Promise<string> {
   const t = (token || '').trim()
-  if (!t || !esComprobantePublico(url)) return url
-  const res = await fetch(url, {
+  const urlLocal = urlApiPublicaMismoOrigen(url)
+  if (!t || !esComprobantePublico(urlLocal)) return urlLocal
+  const res = await fetch(urlLocal, {
     headers: { Authorization: `Bearer ${t}` },
     credentials: 'same-origin',
   })
@@ -278,14 +281,14 @@ function ComprobanteMiniatura({
 }) {
   const [ocultar, setOcultar] = useState(false)
   const [src, setSrc] = useState<string | null>(
-    esComprobantePublico(url) ? null : url
+    esComprobantePublico(url) ? null : urlApiPublicaMismoOrigen(url)
   )
   useEffect(() => {
     let blobUrl: string | null = null
     let cancelado = false
     if (!comprobantePuedeMostrarMiniatura(url)) return
     if (!esComprobantePublico(url)) {
-      setSrc(url)
+      setSrc(urlApiPublicaMismoOrigen(url))
       return
     }
     void blobComprobanteConToken(url, token)
@@ -396,12 +399,24 @@ function EstadoCuentaPublicoPage() {
   const [reenviarLoading, setReenviarLoading] = useState(false)
 
   const [recibosCuotas, setRecibosCuotas] = useState<ReciboCuotaItem[] | null>(
-    previo?.recibosCuotas ?? null
+    previo?.recibosCuotas
+      ? previo.recibosCuotas.map(item => ({
+          ...item,
+          url: urlApiPublicaMismoOrigen(item.url),
+        }))
+      : null
   )
 
   const [comprobantesPagos, setComprobantesPagos] = useState<
     ComprobantePagoItem[] | null
-  >(previo?.comprobantesPagos ?? null)
+  >(
+    previo?.comprobantesPagos
+      ? previo.comprobantesPagos.map(item => ({
+          ...item,
+          url: urlApiPublicaMismoOrigen(item.url),
+        }))
+      : null
+  )
 
   /** JWT ``type=recibo`` devuelto al verificar código; necesario para ver comprobantes internos. */
   const [reciboToken, setReciboToken] = useState<string | null>(
@@ -687,9 +702,23 @@ function EstadoCuentaPublicoPage() {
       if (res.pdf_base64) {
         setPdfDataUrl(`data:application/pdf;base64,${res.pdf_base64}`)
 
-        setRecibosCuotas(res.recibos_cuotas ?? null)
+        setRecibosCuotas(
+          res.recibos_cuotas
+            ? res.recibos_cuotas.map(item => ({
+                ...item,
+                url: urlApiPublicaMismoOrigen(item.url),
+              }))
+            : null
+        )
 
-        setComprobantesPagos(res.comprobantes_pagos ?? null)
+        setComprobantesPagos(
+          res.comprobantes_pagos
+            ? res.comprobantes_pagos.map(item => ({
+                ...item,
+                url: urlApiPublicaMismoOrigen(item.url),
+              }))
+            : null
+        )
 
         setReciboToken(
           typeof res.recibo_token === 'string' && res.recibo_token.trim()
@@ -1327,7 +1356,7 @@ function EstadoCuentaPublicoPage() {
                   {recibosCuotas.map((r, i) => (
                     <li key={`${r.prestamo_id}-${r.cuota_id}-${i}`}>
                       <a
-                        href={r.url}
+                        href={urlApiPublicaMismoOrigen(r.url)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-2 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800"

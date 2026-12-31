@@ -1417,7 +1417,7 @@ def verificar_codigo_estado_cuenta(
                 continue
 
             url = (
-                f"{base_url}/api/v1/estado-cuenta/public/recibo-cuota-abrir"
+                "/api/v1/estado-cuenta/public/recibo-cuota-abrir"
                 f"?prestamo_id={prestamo_id}&cuota_id={c.get('id')}#t={recibo_token}"
             )
 
@@ -1475,7 +1475,7 @@ def verificar_codigo_estado_cuenta(
 
                     url_lista = (
 
-                        f"{base_url.rstrip('/')}/api/v1/estado-cuenta/public/comprobante-imagen"
+                        "/api/v1/estado-cuenta/public/comprobante-imagen"
 
                         f"?pago_id={pid_int}&comprobante_id={ids_enlace[0]}"
 
