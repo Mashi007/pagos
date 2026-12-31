@@ -420,35 +420,22 @@ class ApiClient {
               return Promise.reject(error)
             }
 
-            // ? Verificar si el token esté expirado ANTES de enviar el request
-
+            // El access token dura 1h; si ya venció, renovar con la cookie
+            // HttpOnly antes de enviar. Cerrar sesión aquí impediría usar el refresh.
             if (isTokenExpired(token)) {
-              // Token expirado - marcar flag, cancelar requests pendientes y redirigir
+              try {
+                token = await this.obtenerAccessTokenRenovado()
+              } catch (refreshError) {
+                this.cerrarSesionPorRefreshFallido(refreshError)
 
-              this.refreshTokenExpired = true
+                const error = new Error(
+                  'Token expirado. Redirigiendo al login...'
+                )
 
-              this.cancelAllPendingRequests()
+                ;(error as any).isCancelled = true
 
-              clearAuthStorage()
-
-              // Redirigir inmediatamente si no estamos ya en login
-
-              if (
-                window.location.pathname !== LOGIN_PATH &&
-                !this.isRedirectingToLogin
-              ) {
-                this.isRedirectingToLogin = true
-
-                window.location.replace(LOGIN_REDIRECT_URL)
+                return Promise.reject(error)
               }
-
-              const error = new Error(
-                'Token expirado. Redirigiendo al login...'
-              )
-
-              ;(error as any).isCancelled = true
-
-              return Promise.reject(error)
             }
 
             config.headers.Authorization = `Bearer ${token}`
@@ -1012,122 +999,16 @@ class ApiClient {
 
           originalRequest._retry = true
 
-          this.isRefreshing = true
-
           try {
-            const rememberMe = safeGetItem('remember_me', false)
-
-            // Sesiones previas a la cookie HttpOnly: enviar una vez el token guardado.
-            const legacyToken = rememberMe
-              ? safeGetItem('refresh_token', '')
-              : safeGetSessionItem('refresh_token', '')
-
-            // Hacer la petición de refresh con validación estricta (lanzar error para 4xx)
-
-            let response
-
-            try {
-              // Crear una instancia temporal de axios sin el interceptor para evitar loops
-
-              const refreshClient = axios.create({
-                baseURL: API_BASE_URL,
-
-                timeout: SLOW_ENDPOINT_TIMEOUT_MS,
-
-                headers: {
-                  'Content-Type': 'application/json',
-                },
-
-                validateStatus: status => status < 400, // Lanzar error para 4xx y 5xx
-              })
-
-              response = await refreshClient.post('/api/v1/auth/refresh', {
-                refresh_token: legacyToken || null,
-              })
-            } catch (error: any) {
-              // Si el refresh token esté expirado o es inválido, el servidor devuelve 401
-
-              if (
-                error.response?.status === 401 ||
-                error.response?.status === 400
-              ) {
-                throw new Error('Refresh token inválido o expirado')
-              }
-
-              // Para otros errores (red, timeout, etc.), propagar el error
-
-              throw error
-            }
-
-            // Verificar si la respuesta es válida
-
-            if (!response || !response.data || !response.data.access_token) {
-              throw new Error('Refresh token inválido o expirado')
-            }
-
-            const { access_token } = response.data
-
-            safeRemoveItem('refresh_token')
-            safeRemoveSessionItem('refresh_token')
-
-            // Guardar en el almacenamiento correspondiente usando funciones seguras
-
-            if (rememberMe) {
-              safeSetItem('access_token', access_token)
-            } else {
-              safeSetSessionItem('access_token', access_token)
-            }
-
-            // Procesar todas las peticiones en cola
-
-            this.processQueue(null, access_token)
-
-            // Reintentar la petición original
+            const access_token = await this.obtenerAccessTokenRenovado()
 
             originalRequest.headers.Authorization = `Bearer ${access_token}`
 
             return this.client(originalRequest)
           } catch (refreshError: any) {
-            // ? Marcar que el refresh token esté expirado para cancelar requests futuros
-
-            this.refreshTokenExpired = true
-
-            // ? Cancelar todos los requests pendientes
-
-            this.cancelAllPendingRequests()
-
-            // Si no se puede renovar el token, limpiar datos y redirigir al login
-
-            this.processQueue(refreshError, null)
-
-            clearAuthStorage()
-
-            // Evitar mostrar toasts durante el redirect
-
-            const isAlreadyRedirecting =
-              window.location.pathname === LOGIN_PATH ||
-              this.isRedirectingToLogin
-
-            if (!isAlreadyRedirecting) {
-              this.isRedirectingToLogin = true
-
-              // Log para debugging (solo en desarrollo)
-
-              if (process.env.NODE_ENV === 'development') {
-                console.warn(
-                  '? Refresh token falló. Redirigiendo al login...',
-                  refreshError
-                )
-              }
-
-              // ? Redirigir inmediatamente sin delay para evitar más requests (respeta BASE_PATH)
-
-              window.location.replace(LOGIN_REDIRECT_URL)
-            }
+            this.cerrarSesionPorRefreshFallido(refreshError)
 
             return Promise.reject(refreshError)
-          } finally {
-            this.isRefreshing = false
           }
         }
 
@@ -1203,6 +1084,114 @@ class ApiClient {
         const next = group.queue.shift()
         if (next) next()
       }
+    }
+  }
+
+  /** Pide un access token nuevo. No pasa por los interceptores de esta instancia. */
+  private async pedirNuevoAccessToken(): Promise<string> {
+    const rememberMe = safeGetItem('remember_me', false)
+
+    // Sesiones previas a la cookie HttpOnly: enviar una vez el token guardado.
+    const legacyToken = rememberMe
+      ? safeGetItem('refresh_token', '')
+      : safeGetSessionItem('refresh_token', '')
+
+    let response
+
+    try {
+      const refreshClient = axios.create({
+        baseURL: API_BASE_URL,
+
+        timeout: SLOW_ENDPOINT_TIMEOUT_MS,
+
+        headers: {
+          'Content-Type': 'application/json',
+        },
+
+        validateStatus: status => status < 400,
+      })
+
+      response = await refreshClient.post('/api/v1/auth/refresh', {
+        refresh_token: legacyToken || null,
+      })
+    } catch (error: any) {
+      if (error.response?.status === 401 || error.response?.status === 400) {
+        throw new Error('Refresh token inválido o expirado')
+      }
+
+      throw error
+    }
+
+    if (!response || !response.data || !response.data.access_token) {
+      throw new Error('Refresh token inválido o expirado')
+    }
+
+    const { access_token } = response.data
+
+    safeRemoveItem('refresh_token')
+    safeRemoveSessionItem('refresh_token')
+
+    if (rememberMe) {
+      safeSetItem('access_token', access_token)
+    } else {
+      safeSetSessionItem('access_token', access_token)
+    }
+
+    return access_token
+  }
+
+  /** Una sola renovación en vuelo; el resto de peticiones espera el mismo resultado. */
+  private async obtenerAccessTokenRenovado(): Promise<string> {
+    if (this.isRefreshing) {
+      return new Promise<string>((resolve, reject) => {
+        this.failedQueue.push({ resolve, reject })
+      }).then(token => {
+        if (!token) {
+          throw new Error('Token no disponible después del refresh')
+        }
+
+        return token
+      })
+    }
+
+    this.isRefreshing = true
+
+    try {
+      const access_token = await this.pedirNuevoAccessToken()
+
+      this.processQueue(null, access_token)
+
+      return access_token
+    } catch (refreshError) {
+      this.processQueue(refreshError, null)
+
+      throw refreshError
+    } finally {
+      this.isRefreshing = false
+    }
+  }
+
+  private cerrarSesionPorRefreshFallido(refreshError: unknown) {
+    this.refreshTokenExpired = true
+
+    this.cancelAllPendingRequests()
+
+    clearAuthStorage()
+
+    const isAlreadyRedirecting =
+      window.location.pathname === LOGIN_PATH || this.isRedirectingToLogin
+
+    if (!isAlreadyRedirecting) {
+      this.isRedirectingToLogin = true
+
+      if (process.env.NODE_ENV === 'development') {
+        console.warn(
+          '? Refresh token falló. Redirigiendo al login...',
+          refreshError
+        )
+      }
+
+      window.location.replace(LOGIN_REDIRECT_URL)
     }
   }
 
