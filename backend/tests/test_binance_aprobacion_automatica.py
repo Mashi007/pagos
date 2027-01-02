@@ -115,11 +115,21 @@ def test_binance_se_aprueba_aunque_gemini_no_coincida(sin_duplicados):
 
 
 def test_binance_monto_alto_va_a_revision(sin_duplicados):
-    pr = _pr(monto=Decimal("400.50"), moneda="BS")
+    pr = _pr(monto=Decimal("400.50"), moneda="USD")
     motivos = baa.motivos_revision_manual_binance(MagicMock(), pr)
     assert motivos == ["monto > 400: revisión manual"]
     baa.anotar_motivos_revision_manual_binance(pr, motivos)
     assert "monto > 400" in pr.observacion
+
+
+def test_binance_en_bolivares_va_a_revision(sin_duplicados):
+    pr = _pr(monto=Decimal("180.00"), moneda="BS")
+    motivos = baa.motivos_revision_manual_binance(MagicMock(), pr)
+    assert motivos == [baa.OBS_BINANCE_MONEDA_BS]
+    assert validadores.reportado_falla_validadores_cobros(MagicMock(), pr) is True
+    assert not _puede_intentar_carga_automatica(pr)
+    baa.anotar_motivos_revision_manual_binance(pr, motivos)
+    assert baa.OBS_BINANCE_MONEDA_BS in (pr.observacion or "")
 
 
 @pytest.mark.parametrize(
@@ -240,6 +250,10 @@ def test_listado_binance_muestra_motivos_nuevos(sin_duplicados):
     assert _listar(_pr()).observacion is None
     assert (
         _listar(_pr(estado="en_revision", monto=Decimal("140.00"))).observacion is None
+    )
+    assert (
+        _listar(_pr(estado="en_revision", moneda="BS", monto=Decimal("180.00"))).observacion
+        == baa.OBS_BINANCE_MONEDA_BS
     )
 
 

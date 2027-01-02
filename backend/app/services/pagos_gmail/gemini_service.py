@@ -3296,12 +3296,6 @@ def extract_infopagos_campos_desde_comprobante(
                         "cedula_pagador_en_comprobante": "",
                         "notas": (text or "")[:300],
                     }
-                mon_raw = (data.get("moneda") or "BS").strip().upper()
-                if mon_raw in ("USD", "USDT", "$", "DOLARES", "DÓLARES", "DIVISA") or "BINANCE" in mon_raw:
-                    mon_norm = "USD"
-                else:
-                    mon_norm = "BS"
-
                 notas_pre = str(data.get("notas") or "").strip()
                 inst = _resolver_institucion_escaner(
                     str(data.get("institucion_financiera") or "").strip(),
@@ -3309,6 +3303,17 @@ def extract_infopagos_campos_desde_comprobante(
                     notas_pre,
                     str(data.get("numero_operacion") or "").strip(),
                 )
+                mon_raw_in = str(data.get("moneda") or "").strip()
+                # Binance Pay es USDT/USD. Si el modelo omite moneda, no caer a BS:
+                # una cédula autorizada a bolívares enviaría el monto USDT como Bs.
+                if not mon_raw_in and "binance" in (inst or "").lower():
+                    mon_raw = "USD"
+                else:
+                    mon_raw = (mon_raw_in or "BS").upper()
+                if mon_raw in ("USD", "USDT", "$", "DOLARES", "DÓLARES", "DIVISA") or "BINANCE" in mon_raw:
+                    mon_norm = "USD"
+                else:
+                    mon_norm = "BS"
                 ocr = aplicar_reglas_ocr_post_gemini(
                     {
                         "fecha_pago": data.get("fecha_pago"),
